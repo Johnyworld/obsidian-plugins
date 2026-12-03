@@ -10,11 +10,28 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 
 ## Install
 
-Copy the plugin folder into your vault's `.obsidian/plugins/`, then turn it on under **Settings → Community plugins**.
+Run the install script. It asks for your vault's folder path (you can drag the folder into the terminal), then installs all three plugins.
 
 ```bash
-cp -R goal-meter habit-calendar inline-icon "<vault>/.obsidian/plugins/"
+./install.sh
 ```
+
+You can also pass the path directly: `./install.sh "<vault path>"`.
+
+To skip the prompt, save your vault paths in `OBSIDIAN_VAULTS`, separated by commas (`,`). The script then lists those vaults and only asks you to confirm (`[Y/n]`). Answering `n` lets you type a path instead. Add a line like this to `~/.zshrc`:
+
+```bash
+export OBSIDIAN_VAULTS="$HOME/Documents/Vault A,$HOME/Documents/Vault B"
+```
+
+Priority: path argument > `OBSIDIAN_VAULTS` > typed input.
+
+- Pulls the latest version first (`git pull`), then overwrites `main.js`, `manifest.json` and `styles.css` in the vault.
+- Keeps each plugin's settings (`data.json`).
+- Skips a plugin folder that is already a symlink to this repo.
+- Turns the plugins on in `community-plugins.json`. Restart Obsidian afterwards, and make sure Restricted mode is off.
+
+To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plugins/`.
 
 ## habit-calendar block format
 

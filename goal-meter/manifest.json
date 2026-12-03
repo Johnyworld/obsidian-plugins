@@ -1,0 +1,9 @@
+{
+  "id": "goal-meter",
+  "name": "Goal Meter",
+  "version": "0.1.0",
+  "minAppVersion": "1.0.0",
+  "description": "Meter/progress bar with a marker at today's position in the current month.",
+  "author": "rotein",
+  "isDesktopOnly": false
+}

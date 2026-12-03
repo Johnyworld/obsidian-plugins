@@ -1,0 +1,572 @@
+.habit-cal {
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  font-size: var(--font-ui-small);
+}
+
+/* 라이브 프리뷰: 블록 hover 시 생기는 아웃라인 제거 */
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.habit-cal):hover,
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.habit-cal) {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* 헤더 */
+.habit-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.habit-cal-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.habit-cal-title {
+  min-width: 92px;
+  text-align: center;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+.habit-cal-btn {
+  padding: 2px;
+}
+.habit-cal-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.habit-cal-today-btn {
+  margin-left: 4px;
+  padding: 0 8px;
+  height: 22px;
+  font-size: var(--font-ui-smaller);
+}
+.habit-cal-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.habit-cal-add {
+  height: 26px;
+  padding: 0 10px;
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+.habit-cal-input {
+  width: 100%;
+}
+.habit-cal-error {
+  min-height: 1.4em;
+  margin-top: 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-error);
+}
+/* 범례 */
+.habit-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.habit-cal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.habit-cal-legend-count {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 달력 */
+.habit-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.habit-cal-dow {
+  text-align: center;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+  padding-bottom: 2px;
+}
+.habit-cal-dow.dow-0,
+.habit-cal-cell.dow-0 .habit-cal-num {
+  color: var(--color-red);
+}
+.habit-cal-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 40px;
+  padding: 4px 2px;
+  border-radius: var(--radius-s);
+}
+.habit-cal-cell.is-clickable {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .habit-cal-cell.is-clickable:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+.habit-cal-cell.is-clickable:active {
+  background: var(--background-modifier-active-hover, var(--background-modifier-hover));
+}
+.habit-cal-num {
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--text-normal);
+}
+.habit-cal-cell.is-future .habit-cal-num {
+  color: var(--text-faint);
+}
+.habit-cal-cell.is-today .habit-cal-num {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+/* 색상 점 */
+.habit-cal-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  max-width: 34px;
+}
+.habit-cal-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.habit-cal-legend .habit-cal-dot {
+  width: 8px;
+  height: 8px;
+}
+
+/* 단일 습관 보기: 칸 채우기 */
+.habit-cal-cell.is-done {
+  background: color-mix(in srgb, var(--habit-cal-color) 22%, transparent);
+}
+@media (hover: hover) {
+  .habit-cal-cell.is-done.is-clickable:hover {
+    background: color-mix(in srgb, var(--habit-cal-color) 32%, transparent);
+  }
+}
+.habit-cal-cell.is-done::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--habit-cal-color);
+}
+
+.habit-cal-empty {
+  padding: 12px 4px;
+  color: var(--text-muted);
+}
+
+/* ───────── 좁은 화면 (모바일·사이드바) */
+.habit-cal-cell {
+  -webkit-tap-highlight-color: transparent;
+}
+.habit-cal-head {
+  flex-wrap: nowrap; /* 폭과 상관없이 항상 한 줄: 모자라면 보기 버튼 글자가 줄어듦 */
+}
+.habit-cal-nav {
+  flex: none;
+}
+.habit-cal-right {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.habit-cal-filter {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.habit-cal-add {
+  flex: none;
+}
+@container (max-width: 380px) {
+  /* 좁아도 한 줄 유지: 날짜 이동은 고정, 오른쪽 버튼 영역이 줄어듦 */
+  .habit-cal-head {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .habit-cal-nav {
+    flex: none;
+  }
+  .habit-cal-title {
+    min-width: 0;
+    flex: none;
+    padding: 0 2px;
+  }
+  .habit-cal-right {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .habit-cal-today-btn {
+    margin-left: 2px;
+    padding: 0 6px;
+  }
+  .habit-cal-grid {
+    gap: 3px;
+  }
+  .habit-cal-cell {
+    min-height: 44px;
+    padding: 4px 0;
+  }
+  .habit-cal-dots {
+    max-width: 28px;
+  }
+  .habit-cal-dot {
+    width: 5px;
+    height: 5px;
+  }
+  .habit-cal-legend {
+    gap: 2px 10px;
+  }
+}
+
+/* Obsidian 모바일 앱: 터치하기 좋은 크기 */
+.is-mobile .habit-cal {
+  max-width: none;
+  padding: 10px 8px 10px;
+}
+.is-mobile .habit-cal-btn {
+  padding: 6px;
+}
+.is-mobile .habit-cal-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.is-mobile .habit-cal-add,
+.is-mobile .habit-cal-today-btn {
+  height: 32px;
+}
+
+/* ───────── 범례: 클릭해서 수정 */
+.habit-cal-legend-item.is-editable {
+  cursor: pointer;
+  padding: 1px 4px;
+  margin: 0 -4px;
+  border-radius: var(--radius-s);
+}
+@media (hover: hover) {
+  .habit-cal-legend-item.is-editable:hover {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+  }
+}
+
+/* ───────── 습관 추가·수정 다이얼로그 */
+.habit-cal-field-label {
+  margin: 10px 0 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.habit-cal-modal .habit-cal-field-label:first-child {
+  margin-top: 0;
+}
+.habit-cal-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.habit-cal-modal .habit-cal-swatch {
+  border-radius: 50% !important;
+  corner-shape: round !important; /* Obsidian 기본 squircle 모서리 해제 */
+}
+.habit-cal-swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  box-shadow: none;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: var(--font-semibold);
+  color: #fff;
+}
+.habit-cal-swatch.is-selected {
+  outline: 2px solid var(--text-normal);
+  outline-offset: 2px;
+}
+.habit-cal-swatch.is-custom {
+  background: conic-gradient(#e5484d, #f5a524, #30a46c, #12a594, #3b82f6, #8e4ec6, #e93d82, #e5484d);
+  overflow: hidden;
+}
+.habit-cal-swatch.is-custom input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.is-mobile .habit-cal-swatch {
+  width: 34px;
+  height: 34px;
+}
+
+/* ───────── 삭제 */
+/* 버튼 배치 고정: [삭제] ←→ [취소] [저장] (테마의 row-reverse 무시) */
+.habit-cal-modal .modal-button-container.habit-cal-buttons {
+  display: flex !important;
+  flex-direction: row !important;
+  justify-content: flex-end !important;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.habit-cal-modal .modal-button-container.habit-cal-buttons > button {
+  margin: 0;
+}
+.habit-cal-modal .modal-button-container .habit-cal-delete {
+  margin-right: auto !important;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--text-error);
+}
+.habit-cal-modal .modal-button-container .habit-cal-delete:hover {
+  background: color-mix(in srgb, var(--text-error) 10%, transparent);
+}
+.habit-cal-warning p {
+  margin: 0 0 6px;
+}
+.habit-cal-warning p + p {
+  color: var(--text-error);
+  font-size: var(--font-ui-small);
+}
+
+/* ───────── 여러 습관 체크 팝오버 */
+.habit-cal-cell.is-active {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+.habit-cal-pop {
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+  min-width: 180px;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 6px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s, 0 4px 16px rgba(0, 0, 0, 0.18));
+  font-size: var(--font-ui-small);
+}
+.habit-cal-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px 6px 8px;
+}
+.habit-cal-pop-title {
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+.habit-cal-pop-close {
+  padding: 2px;
+}
+.habit-cal-pop-close svg {
+  width: 14px;
+  height: 14px;
+}
+.habit-cal-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.habit-cal-pop-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .habit-cal-pop-item:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+.habit-cal-pop-item:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.habit-cal-check {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--habit-cal-color);
+  box-sizing: border-box;
+  transition: background 120ms ease;
+}
+.habit-cal-pop-item.is-checked .habit-cal-check {
+  background: var(--habit-cal-color);
+}
+.habit-cal-pop-item.is-checked .habit-cal-check::after {
+  /* 픽셀 보정 대신 가운데 정렬된 SVG 체크 (16×16 안에서 가로·세로 중심 = 8) */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: center / 12px 12px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.2l3 3 6-6.4' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.habit-cal-pop-name {
+  color: var(--text-normal);
+}
+.is-mobile .habit-cal-pop-item {
+  padding: 10px 8px;
+}
+
+/* ───────── 헤더 버튼 커서 (색은 테마를 따름) */
+.habit-cal-btn,
+.habit-cal-filter,
+.habit-cal-add,
+.habit-cal-today-btn,
+.habit-cal-pop-close {
+  cursor: pointer;
+}
+
+/* 보기 선택 버튼 */
+.habit-cal-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 160px;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  font-size: var(--font-ui-smaller);
+}
+.habit-cal-filter-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.habit-cal-filter-icon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+.habit-cal-filter-icon svg {
+  width: 14px;
+  height: 14px;
+}
+@container (max-width: 380px) {
+  /* 공간이 모자라면 보기 버튼 글자가 말줄임으로 줄어듦 */
+  .habit-cal-filter {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 6px 0 8px;
+  }
+  .habit-cal-add {
+    flex: none;
+    padding: 0 8px;
+  }
+}
+.is-mobile .habit-cal-filter {
+  height: 32px;
+}
+
+/* 다이얼로그: 닫기(X)·하단 버튼 커서 */
+.habit-cal-dialog button {
+  cursor: pointer;
+}
+/* X 버튼: 테마/앱의 cursor 지정(--cursor 변수, 내부 아이콘 포함)을 덮어씀 */
+.habit-cal-dialog-wrap .modal-close-button,
+.habit-cal-dialog-wrap .modal-close-button * {
+  cursor: pointer !important;
+}
+
+/* ───────── 헤더 버튼 배경: goal-meter와 같은 색 (평소 = 입력칸 배경, hover = 입력칸 배경 + 검정 15%) */
+.habit-cal {
+  --hc-hover-bg: color-mix(in srgb, var(--background-modifier-form-field) 85%, black);
+}
+.habit-cal .habit-cal-head :is(.habit-cal-filter, .habit-cal-add, .habit-cal-today-btn) {
+  background-color: var(--background-modifier-form-field);
+}
+.habit-cal .habit-cal-head :is(.habit-cal-filter, .habit-cal-add, .habit-cal-today-btn):hover {
+  background-color: var(--hc-hover-bg);
+}
+
+/* 다이얼로그 이름 입력칸: 헤더 버튼과 같은 배경 (평소 = 입력칸 배경, hover = 검정 15% 섞음) */
+.habit-cal-dialog {
+  --hc-hover-bg: color-mix(in srgb, var(--background-modifier-form-field) 85%, black);
+}
+.habit-cal-dialog input.habit-cal-input {
+  background-color: var(--background-modifier-form-field);
+  border: none;
+  box-shadow: none;
+}
+/* 포커스 표시: goal-meter와 같은 링 */
+.habit-cal-dialog input.habit-cal-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus, var(--interactive-accent));
+}
+.habit-cal-dialog input.habit-cal-input:hover {
+  background-color: var(--hc-hover-bg);
+}
+
+/* 모바일: 버튼·입력칸 모서리 8px (색상 원은 제외) */
+.is-mobile .habit-cal .habit-cal-head :is(.habit-cal-filter, .habit-cal-add, .habit-cal-today-btn, .habit-cal-btn),
+.is-mobile .habit-cal-dialog .modal-button-container button,
+.is-mobile .habit-cal-dialog input.habit-cal-input {
+  border-radius: 8px;
+}
+
+/* ───────── 모바일: 헤더 두 줄 (첫 줄 오른쪽을 비워 코드 보기 </> 버튼과 겹치지 않게) */
+.is-mobile .habit-cal .habit-cal-head {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.is-mobile .habit-cal .habit-cal-right {
+  flex: 1 1 100%;
+  justify-content: stretch;
+  gap: 6px;
+}
+.is-mobile .habit-cal .habit-cal-filter {
+  flex: 1 1 auto;
+  max-width: none;
+  justify-content: space-between;
+}
+
+/* 범례 여백 */
+.habit-cal .habit-cal-legend {
+  padding: 4px;
+}
+
+/* 오늘 날짜 타원: 헤더 버튼과 같은 배경 (글자 색은 기존 그대로) */
+.habit-cal .habit-cal-cell.is-today .habit-cal-num {
+  background: var(--background-modifier-form-field);
+}

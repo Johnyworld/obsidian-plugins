@@ -1,0 +1,9 @@
+{
+  "id": "inline-icon",
+  "name": "Inline Icon",
+  "version": "0.1.0",
+  "minAppVersion": "1.0.0",
+  "description": "::check:: 같은 문자열을 SVG 아이콘으로 렌더합니다.",
+  "author": "rotein",
+  "isDesktopOnly": false
+}

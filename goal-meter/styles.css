@@ -1,0 +1,547 @@
+.goal-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+
+.goal-meter-min,
+.goal-meter-max {
+  font-family: var(--font-monospace);
+  font-size: calc(var(--font-smaller) - 2px);
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-meter-bar {
+  position: relative;
+  display: inline-block;
+  width: 100px;
+}
+
+.goal-meter-bar meter {
+  display: block;
+  width: 100%;
+}
+
+/* 목표 선 */
+.goal-meter-bar::after {
+  content: "";
+  position: absolute;
+  left: var(--goal-meter-today, 50%);
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -1px;
+  background: #3b82f6;
+  pointer-events: none;
+}
+
+/* 목표 선 숨김 */
+.goal-meter.no-line .goal-meter-bar::after {
+  display: none;
+}
+
+/* 페이스 색상: 출발선~목표 선 대비 달성률 */
+.goal-meter.pace-red    { --goal-meter-fill: #e5484d; } /* < 25% */
+.goal-meter.pace-orange { --goal-meter-fill: #f76b15; } /* 25–50% */
+.goal-meter.pace-yellow { --goal-meter-fill: #f5c400; } /* 50–75% */
+.goal-meter.pace-green  { --goal-meter-fill: #30a46c; } /* ≥ 75% */
+
+.goal-meter meter::-webkit-meter-optimum-value,
+.goal-meter meter::-webkit-meter-suboptimum-value,
+.goal-meter meter::-webkit-meter-even-less-good-value {
+  background: var(--goal-meter-fill, #30a46c);
+}
+
+/* 페이지 설정 블록 */
+.goal-meter-page {
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  color: var(--text-muted);
+  font-size: var(--font-smaller);
+}
+.goal-meter-page-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.goal-meter-page-head:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.goal-meter-page-caret {
+  display: inline-flex;
+  color: var(--text-faint);
+  transition: transform 150ms ease;
+}
+.goal-meter-page-caret svg {
+  width: 14px;
+  height: 14px;
+}
+.goal-meter-page.is-open .goal-meter-page-caret {
+  transform: rotate(90deg);
+}
+.goal-meter-page-title {
+  color: var(--text-normal);
+  font-weight: var(--font-medium);
+}
+.goal-meter-page-summary {
+  color: var(--text-faint);
+}
+.goal-meter-page-summary::before {
+  content: "· ";
+}
+.goal-meter-page-body {
+  display: none;
+  padding: 16px 12px 8px;
+  border-top: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
+  cursor: default;
+}
+.goal-meter-page.is-open {
+  border-color: var(--background-modifier-border);
+}
+.goal-meter-page.is-open .goal-meter-page-body {
+  display: block;
+}
+.goal-meter-page.is-duplicate {
+  padding: 4px 10px;
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+/* 페이지 블록 안의 폼 폭 */
+.goal-meter-page-body > * {
+  max-width: 320px;
+}
+.goal-meter-page-body > .goal-meter-popover-section:first-child {
+  margin-top: 0;
+}
+
+/* 개별 meter 설정 팝오버 */
+.goal-meter-popover {
+  position: fixed;
+  z-index: var(--layer-popover);
+  width: 320px;
+  padding: 12px 14px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-small);
+}
+.goal-meter-popover-title {
+  font-weight: var(--font-semibold);
+  margin-bottom: 4px;
+}
+.goal-meter-popover-section {
+  margin: 10px 0 4px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.goal-meter-popover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 30px;
+}
+.goal-meter-popover-label {
+  flex-shrink: 0;
+  color: var(--text-normal);
+}
+.goal-meter-popover-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.goal-meter-popover-control select {
+  max-width: 180px;
+  font-size: var(--font-ui-smaller);
+}
+.goal-meter-popover-control.is-nums input {
+  width: 52px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+.goal-meter-popover-control.is-dates input {
+  width: 108px;
+  font-size: var(--font-ui-smaller);
+}
+.goal-meter-popover-control.is-days button {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  font-size: var(--font-ui-smaller);
+  box-shadow: none;
+}
+.goal-meter-popover-control.is-days button.is-on {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+/* 팝오버 탭 */
+.goal-meter-popover-tabs {
+  display: flex;
+  gap: 8px;
+  margin: -4px -14px 4px; /* 팝오버 좌우 패딩만큼 넓혀 구분선을 꽉 채움 */
+  padding: 0 14px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.goal-meter-popover-tabs button {
+  height: 32px;
+  padding: 0;
+  margin-bottom: -1px; /* 밑줄이 구분선 위에 겹치도록 */
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.goal-meter-popover-tabs button:hover {
+  background: transparent;
+  color: var(--text-normal);
+}
+.goal-meter-popover-tabs button.is-active {
+  border-bottom-color: currentColor;
+  color: var(--text-normal);
+  font-weight: var(--font-bold);
+}
+.goal-meter-popover-hint {
+  margin-top: 10px;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}
+
+/* 현재 값 스테퍼: ← [ 20 ] → */
+.goal-meter-popover-control.is-stepper {
+  gap: 2px;
+}
+.goal-meter-popover-control.is-stepper input {
+  width: 64px;
+  text-align: center;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  -moz-appearance: textfield;
+}
+.goal-meter-popover-control.is-stepper input::-webkit-outer-spin-button,
+.goal-meter-popover-control.is-stepper input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.goal-meter-popover-control.is-stepper button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-muted);
+}
+.goal-meter-popover-control.is-stepper button:hover {
+  background: var(--interactive-hover);
+  color: var(--text-normal);
+}
+.goal-meter-popover-control.is-stepper button svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 항목 간 간격 */
+.goal-meter-popover-row + .goal-meter-popover-row {
+  margin-top: 4px;
+}
+
+/* ── 바 모양 (PC·모바일 공통): 둥근 컨테이너 + 일자로 차오르는 바, 현재 값을 안에 표시하려고 높이 키움 */
+.goal-meter meter {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--background-modifier-border);
+}
+.goal-meter meter::-webkit-meter-bar {
+  height: 16px;
+  border: none;
+  border-radius: 4px;
+  background: var(--background-modifier-border);
+  overflow: hidden;
+}
+.goal-meter meter::-webkit-meter-optimum-value,
+.goal-meter meter::-webkit-meter-suboptimum-value,
+.goal-meter meter::-webkit-meter-even-less-good-value {
+  border-radius: 0;
+}
+
+/* 바 안 현재 값 */
+.goal-meter-value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  font-weight: var(--font-semibold);
+  line-height: 1;
+  color: var(--text-normal);
+  text-shadow: 0 0 2px var(--background-primary), 0 0 2px var(--background-primary);
+  pointer-events: none;
+}
+
+/* 모바일은 바 너비 auto */
+.is-mobile .goal-meter-bar {
+  width: auto;
+}
+.is-mobile .goal-meter-bar meter {
+  width: 60px; /* appearance: none 이면 기본 너비가 사라지므로 직접 지정 */
+}
+
+/* 모바일 목표 선: 바 높이에 맞춤 */
+.is-mobile .goal-meter-bar::after {
+  top: 0;
+  bottom: 0;
+}
+
+/* ── 모바일 팝오버: 하단 시트 */
+.goal-meter-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-popover);
+  background: rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.goal-meter-backdrop.is-shown {
+  opacity: 1;
+}
+.goal-meter-popover.is-sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  width: auto;
+  max-height: 75vh;
+  overflow-y: auto;
+  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+  border: none;
+  border-radius: 16px 16px 0 0;
+  box-shadow: var(--shadow-l);
+  font-size: var(--font-ui-medium);
+  transform: translateY(100%);
+  transition: transform 200ms ease;
+}
+.goal-meter-popover.is-sheet.is-shown {
+  transform: translateY(0);
+}
+.goal-meter-sheet-handle {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 8px;
+  border-radius: 2px;
+  background: var(--background-modifier-border);
+}
+.goal-meter-popover.is-sheet .goal-meter-popover-tabs {
+  margin: 0 -16px 4px;
+  padding: 0 16px;
+}
+.goal-meter-popover.is-sheet .goal-meter-popover-tabs button {
+  height: 40px;
+  font-size: var(--font-ui-small);
+}
+/* 터치하기 좋게 크게 */
+.goal-meter-popover.is-sheet .goal-meter-popover-row {
+  min-height: 44px;
+}
+.goal-meter-popover.is-sheet select,
+.goal-meter-popover.is-sheet input {
+  font-size: 16px; /* iOS 입력 시 확대 방지 */
+}
+.goal-meter-popover.is-sheet .goal-meter-popover-control select {
+  max-width: 200px;
+}
+.goal-meter-popover.is-sheet .is-stepper button {
+  width: 36px;
+  height: 36px;
+}
+.goal-meter-popover.is-sheet .is-stepper input {
+  width: 72px;
+}
+.goal-meter-popover.is-sheet .is-nums input {
+  width: 64px;
+}
+.goal-meter-popover.is-sheet .is-dates input {
+  width: 128px;
+}
+.goal-meter-popover.is-sheet .is-days button {
+  width: 32px;
+  height: 32px;
+}
+.goal-meter-popover.is-sheet .goal-meter-popover-control.is-days {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* vertical-align: middle 이 소문자 높이 기준이라 한글 텍스트보다 바가 아래로 쏠림 → 살짝 올림 (PC·모바일 공통) */
+.goal-meter {
+  position: relative;
+  top: -0.08em;
+}
+
+/* ── 폼 컨트롤 통일 (팝오버 · 바텀시트 · 페이지 블록 공통)
+   값은 모두 옵시디언/테마의 입력칸 변수에서 가져옴 → 테마를 바꾸면 같이 바뀜 */
+:is(.goal-meter-popover, .goal-meter-page-body) {
+  --gm-h: var(--input-height, 30px);
+  --gm-radius: var(--input-radius, var(--radius-s));
+  --gm-border-w: 0px; /* 테두리 없음 */
+  --gm-field-bg: var(--background-modifier-form-field);
+  --gm-field-border: var(--background-modifier-border);
+  --gm-field-bg-hover: color-mix(in srgb, var(--background-modifier-form-field) 85%, black); /* hover: 배경 살짝 어둡게 */
+  --gm-focus: var(--background-modifier-border-focus, var(--interactive-accent));
+}
+.goal-meter-popover.is-sheet,
+.is-mobile .goal-meter-page-body {
+  --gm-h: max(calc(var(--input-height, 44px) * 0.72), 30px); /* 모바일 기본 높이의 약 72% */
+  --gm-radius: 8px; /* PC와 비슷하게 */
+}
+
+/* 드롭다운 · 숫자 · 날짜 */
+:is(.goal-meter-popover, .goal-meter-page-body) :is(select.dropdown, input[type="number"], input[type="date"]) {
+  height: var(--gm-h);
+  padding: 0 8px;
+  border: var(--gm-border-w) solid var(--gm-field-border);
+  border-radius: var(--gm-radius);
+  background-color: var(--gm-field-bg);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+}
+:is(.goal-meter-popover, .goal-meter-page-body) select.dropdown {
+  padding-right: 24px; /* 화살표 자리 */
+}
+:is(.goal-meter-popover, .goal-meter-page-body) :is(select.dropdown, input[type="number"], input[type="date"]):hover {
+  background-color: var(--gm-field-bg-hover);
+}
+:is(.goal-meter-popover, .goal-meter-page-body) :is(select.dropdown, input[type="number"], input[type="date"]):focus {
+  outline: none;
+  border-color: var(--gm-focus);
+  box-shadow: 0 0 0 2px var(--gm-focus);
+}
+.goal-meter-popover.is-sheet :is(select.dropdown, input[type="number"], input[type="date"]) {
+  font-size: 16px; /* iOS 확대 방지 */
+}
+
+/* 날짜 칸: 달력 아이콘을 드롭다운 화살표 무게로 */
+:is(.goal-meter-popover, .goal-meter-page-body) input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.5;
+  cursor: pointer;
+}
+.theme-dark :is(.goal-meter-popover, .goal-meter-page-body) input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
+/* 스테퍼: ‹ [ 12 ] › 를 하나의 필드로 묶기 */
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-stepper {
+  gap: 0;
+  height: var(--gm-h);
+  border: var(--gm-border-w) solid var(--gm-field-border);
+  border-radius: var(--gm-radius);
+  background-color: transparent; /* 테마 입력칸 배경이 반투명이라, 컨테이너+버튼에 겹치면 hover가 더 진해짐 → 각 부분에만 칠함 */
+  overflow: hidden;
+}
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-stepper:focus-within {
+  border-color: var(--gm-focus);
+  box-shadow: 0 0 0 2px var(--gm-focus);
+}
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-stepper input {
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--gm-field-bg);
+  box-shadow: none;
+}
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-stepper button {
+  width: var(--gm-h);
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--gm-field-bg);
+  box-shadow: none;
+  color: var(--text-muted);
+}
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-stepper button:hover {
+  background: var(--gm-field-bg-hover);
+  color: var(--text-normal);
+}
+
+/* 요일 칩 */
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-days button {
+  width: var(--gm-h);
+  height: var(--gm-h);
+  padding: 0;
+  border: var(--gm-border-w) solid var(--gm-field-border);
+  border-radius: var(--gm-radius);
+  background-color: var(--gm-field-bg);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+}
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-days button:hover {
+  background-color: var(--gm-field-bg-hover);
+  color: var(--text-normal);
+}
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-days button.is-on:hover {
+  border-color: var(--interactive-accent-hover);
+  background-color: var(--interactive-accent-hover);
+}
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-days button.is-on {
+  border-color: var(--interactive-accent);
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+/* 날짜 칸: 한 줄에 하나씩 */
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-dates input {
+  width: 150px;
+}
+
+/* 클릭 가능한 요소는 손가락 커서 */
+.goal-meter-bar,
+.goal-meter-page-head,
+.goal-meter-popover-tabs button,
+:is(.goal-meter-popover, .goal-meter-page-body) select.dropdown,
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control button,
+:is(.goal-meter-popover, .goal-meter-page-body) input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+
+/* 스테퍼 숫자 칸 hover */
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-stepper input:hover {
+  background: var(--gm-field-bg-hover);
+}
+
+/* 날짜 칸 전체 손가락 커서 (클릭하면 달력 열림) */
+:is(.goal-meter-popover, .goal-meter-page-body) input[type="date"],
+:is(.goal-meter-popover, .goal-meter-page-body) input[type="date"]::-webkit-datetime-edit,
+:is(.goal-meter-popover, .goal-meter-page-body) input[type="date"]::-webkit-datetime-edit-fields-wrapper {
+  cursor: pointer;
+}
+
+/* 모바일: 드롭다운 꺾쇠와 글자 사이 8px */
+.goal-meter-popover.is-sheet select.dropdown,
+.is-mobile .goal-meter-page-body select.dropdown {
+  padding-right: 32px;
+  background-position: right 8px center;
+}
+/* 모바일: 항목 간 간격 4px (줄 높이 = 필드 높이, 간격은 row 사이 margin 4px) */
+.goal-meter-popover.is-sheet .goal-meter-popover-row,
+.is-mobile .goal-meter-page-body .goal-meter-popover-row {
+  min-height: var(--gm-h);
+}

@@ -1,0 +1,83 @@
+.inline-icon {
+  display: inline-block;
+  line-height: 0;
+}
+.inline-icon svg {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  transform: translateY(4px);
+}
+.inline-icon-plain svg {
+  transform: none;
+}
+
+/* 아이콘 자동완성 */
+.inline-icon-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 색상 팝업 */
+.inline-icon-color-popup {
+  position: fixed;
+  z-index: var(--layer-popover);
+  min-width: 220px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-small);
+}
+.inline-icon-color-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+.inline-icon-color-item.is-selected {
+  background: var(--background-modifier-hover);
+}
+.inline-icon-color-hex {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-family: var(--font-monospace);
+}
+.inline-icon-color-custom-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+.inline-icon-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+}
+.inline-icon-custom input[type="color"] {
+  width: 32px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+.inline-icon-custom-text {
+  width: 100px;
+  font-family: var(--font-monospace);
+}
+.inline-icon-custom-text.is-invalid {
+  color: var(--text-error);
+}
+.inline-icon-color-hint {
+  padding: 0 6px 4px;
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+}

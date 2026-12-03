@@ -1,0 +1,9 @@
+{
+  "id": "habit-calendar",
+  "name": "Habit Calendar",
+  "version": "0.1.0",
+  "minAppVersion": "1.0.0",
+  "description": "```habbit 블록으로 습관을 달력에 색상 점으로 표시합니다.",
+  "author": "rotein",
+  "isDesktopOnly": false
+}

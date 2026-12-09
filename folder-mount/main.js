@@ -72,6 +72,14 @@ function pathFromDroppedFile(file) {
   return file.path || "";
 }
 
+function hasExternalFiles(e) {
+  return !!(e.dataTransfer && e.dataTransfer.types.includes("Files"));
+}
+
+function droppedPaths(e) {
+  return Array.from(e.dataTransfer.files).map(pathFromDroppedFile).filter(Boolean);
+}
+
 module.exports = class FolderMountPlugin extends Plugin {
   async onload() {
     await this.loadSettings();
@@ -411,22 +419,28 @@ class MountView extends ItemView {
     }
     this.registerEvent(this.app.workspace.on("file-open", (file) => this.onFileOpen(file)));
 
-    // 패널 어디에든 Finder 폴더를 끌어다 놓으면 마운트
+    // Finder 에서 끌어다 놓기
+    // - 첫 화면(카드 목록): 폴더를 마운트
+    // - 마운트 안(트리): attachDropHandler 가 처리 (외부 파일은 복사, 볼트 안 파일은 이동)
+    //   트리 밖(헤더 등)에 놓으면 마운트 최상위로 복사
     this.containerEl.addEventListener("dragover", (e) => {
-      if (e.dataTransfer && e.dataTransfer.types.includes("Files")) {
-        e.preventDefault();
-        this.containerEl.addClass("folder-mount-drag-over");
-      }
+      if (!hasExternalFiles(e)) return;
+      e.preventDefault();
+      if (!this.current) this.containerEl.addClass("folder-mount-drag-over");
     });
     this.containerEl.addEventListener("dragleave", (e) => {
-      if (!this.containerEl.contains(e.relatedTarget)) this.containerEl.removeClass("folder-mount-drag-over");
+      if (this.containerEl.contains(e.relatedTarget)) return;
+      this.containerEl.removeClass("folder-mount-drag-over");
+      this.hoverFolder(null); // 패널 밖으로 나가면 폴더 자동 펼침 취소
     });
     this.containerEl.addEventListener("drop", (e) => {
       this.containerEl.removeClass("folder-mount-drag-over");
-      const files = e.dataTransfer ? Array.from(e.dataTransfer.files) : [];
-      if (files.length === 0) return;
+      if (e.defaultPrevented || !hasExternalFiles(e)) return;
       e.preventDefault();
-      for (const f of files) this.plugin.mountAndReveal(pathFromDroppedFile(f));
+      const paths = droppedPaths(e);
+      const cur = this.current;
+      if (cur) this.copyIntoFolder(paths, cur.folder);
+      else for (const p of paths) this.plugin.mountAndReveal(p);
     });
 
     this.app.workspace.onLayoutReady(() => this.render());
@@ -552,6 +566,7 @@ class MountView extends ItemView {
     );
 
     const tree = contentEl.createDiv({ cls: "nav-files-container folder-mount-tree" });
+    this.attachDropHandler(tree, folder, false);
     this.renderChildren(tree, folder, this.expanded);
     this.markActive();
   }
@@ -581,9 +596,22 @@ class MountView extends ItemView {
   isVisibleFile(file) {
     const vault = this.app.vault;
     if (typeof vault.getConfig === "function" && vault.getConfig("showUnsupportedFiles")) return true;
+    return this.isSupportedExtension(file.extension);
+  }
+
+  // Obsidian 이 열 수 있는 확장자인지 (md, 이미지, pdf 등. 플러그인이 등록한 확장자 포함)
+  isSupportedExtension(ext) {
     const reg = this.app.viewRegistry;
-    if (reg && typeof reg.isExtensionRegistered === "function") return reg.isExtensionRegistered(file.extension);
-    return FALLBACK_EXTS.has(file.extension);
+    if (reg && typeof reg.isExtensionRegistered === "function") {
+      return reg.isExtensionRegistered(ext) || reg.isExtensionRegistered(ext.toLowerCase());
+    }
+    return FALLBACK_EXTS.has(ext.toLowerCase());
+  }
+
+  // 복사해도 되는 파일: Obsidian 이 열 수 있는 형식만
+  isCopyableFile(name) {
+    const ext = path.extname(name).slice(1);
+    return !!ext && this.isSupportedExtension(ext);
   }
 
   sortChildren(children) {
@@ -636,6 +664,9 @@ class MountView extends ItemView {
       this.render();
     });
     self.addEventListener("contextmenu", (e) => this.showFileMenu(e, folder));
+    this.makeDraggable(self, folder);
+    // 기본 탐색기처럼 폴더 블록 전체(제목 + 펼친 하위 항목)가 놓기 영역. 하위 파일 위·사이 빈 틈도 이 폴더로
+    this.attachDropHandler(item, folder, true);
   }
 
   renderFile(parentEl, file) {
@@ -658,14 +689,183 @@ class MountView extends ItemView {
       if (e.button === 1) this.app.workspace.getLeaf("tab").openFile(file);
     });
     self.addEventListener("contextmenu", (e) => this.showFileMenu(e, file));
+    this.makeDraggable(self, file);
   }
 
-  // Obsidian 기본 파일 메뉴(이름 바꾸기, 삭제 등) + 이 플러그인의 마운트 메뉴
+  // 기본 파일 탐색기와 같은 우클릭 메뉴
+  // 새 노트·새 폴더·새 탭에서 열기·이름 바꾸기·복사본 만들기·삭제는 탐색기가 직접 넣는 항목이라 여기서 만들고,
+  // 나머지(다른 폴더로 이동, 북마크, 경로 복사, Finder에서 보기 등)는 file-menu 이벤트로 Obsidian·플러그인이 채움
   showFileMenu(e, file) {
     e.preventDefault();
     const menu = new Menu();
-    this.app.workspace.trigger("file-menu", menu, file, "folder-mount-view");
+    if (typeof menu.addSections === "function") {
+      menu.addSections(["title", "open", "action-primary", "action", "info", "info.copy", "view", "system", "", "danger"]);
+    }
+    const item = (section, title, icon, onClick, warning) =>
+      menu.addItem((i) => {
+        if (typeof i.setSection === "function") i.setSection(section);
+        i.setTitle(title).setIcon(icon).onClick(onClick);
+        if (warning && typeof i.setWarning === "function") i.setWarning(true);
+      });
+
+    if (file instanceof TFolder) {
+      const root = this.current ? this.current.folder : file;
+      item("action-primary", "새 노트", "lucide-edit", () => this.newNote(root, file));
+      item("action-primary", "새 폴더", "lucide-folder-open", () => this.newFolder(root, file));
+    } else {
+      item("open", "새 탭에서 열기", "lucide-file-plus", () => this.app.workspace.getLeaf("tab").openFile(file));
+      item("open", "오른쪽에 열기", "lucide-separator-vertical", () => this.app.workspace.getLeaf("split").openFile(file));
+    }
+    item("action", "복사본 만들기", "lucide-files", () => this.makeCopy(file));
+    item("danger", "이름 바꾸기", "lucide-edit-3", () => this.renameFile(file));
+    item("danger", "삭제", "lucide-trash-2", () => this.deleteFile(file), true);
+
+    this.app.workspace.trigger("file-menu", menu, file, "file-explorer-context-menu", null);
+    if (typeof menu.setParentElement === "function") menu.setParentElement(e.currentTarget);
     menu.showAtMouseEvent(e);
+  }
+
+  async makeCopy(file) {
+    const parent = file.parent ? file.parent.path : "/";
+    const dest = this.uniqueChildPath(parent, file.name, file instanceof TFolder);
+    try {
+      const copy = await this.app.vault.copy(file, dest);
+      if (copy instanceof TFile) this.expandTo(copy);
+      this.render();
+    } catch (e) {
+      new Notice(`복사본 만들기 실패: ${e.message}`);
+    }
+  }
+
+  renameFile(file) {
+    const fm = this.app.fileManager;
+    if (typeof fm.promptForFileRename === "function") return fm.promptForFileRename(file);
+    const isMd = file instanceof TFile && file.extension === "md";
+    new NameModal(this.app, "이름 바꾸기", isMd ? file.basename : file.name, async (name) => {
+      const clean = name.trim().replace(/[\\/:]/g, "_");
+      if (!clean) return;
+      const parent = file.parent ? file.parent.path : "";
+      const p = normalizePath(`${parent}/${clean}${isMd ? ".md" : ""}`);
+      if (p === file.path) return;
+      if (this.app.vault.getAbstractFileByPath(p)) {
+        new Notice("같은 이름이 이미 있습니다.");
+        return;
+      }
+      await fm.renameFile(file, p);
+    }, "바꾸기").open();
+  }
+
+  // Obsidian 설정(삭제 확인, 시스템 휴지통/.trash)을 그대로 따름
+  async deleteFile(file) {
+    const fm = this.app.fileManager;
+    if (typeof fm.promptForDeletion === "function") return fm.promptForDeletion(file);
+    if (!window.confirm(`'${file.name}' 을(를) 삭제할까요?`)) return;
+    await fm.trashFile(file);
+  }
+
+  // ── 드래그 앤 드롭 (기본 파일 탐색기와 같은 Obsidian dragManager 사용)
+  // 끌면: 에디터에 놓아 링크 넣기, 다른 패널·폴더로 옮기기 등 Obsidian 이 아는 드래그가 됨
+  makeDraggable(el, file) {
+    const dm = this.app.dragManager;
+    if (!dm || typeof dm.handleDrag !== "function") return;
+    dm.handleDrag(el, (e) => {
+      if (typeof dm.updateSource === "function") dm.updateSource([el], "is-being-dragged");
+      return file instanceof TFolder ? dm.dragFolder(e, file, "folder-mount-view") : dm.dragFile(e, file, "folder-mount-view");
+    });
+  }
+
+  // 놓기: Finder 파일은 복사, 볼트 안 파일·폴더는 이 폴더로 이동
+  // 강조는 el 에 is-being-dragged-over 를 붙임 (.nav-folder 는 Obsidian 기본 스타일, 최상위 트리는 기본처럼 강조 없음)
+  attachDropHandler(el, folder, expandOnHover) {
+    const dm = this.app.dragManager;
+    if (!dm || typeof dm.handleDrop !== "function") return;
+    dm.handleDrop(
+      el,
+      (e, draggable, isOver) => {
+        if (!draggable) {
+          if (!hasExternalFiles(e)) return;
+          if (isOver) this.hoverFolder(expandOnHover ? folder : null);
+          else {
+            this.hoverFolder(null);
+            this.copyIntoFolder(droppedPaths(e), folder);
+          }
+          return { dropEffect: "copy", hoverEl: el, hoverClass: "is-being-dragged-over" };
+        }
+
+        let files = [];
+        if (["file", "folder", "link"].includes(draggable.type)) files = draggable.file ? [draggable.file] : [];
+        else if (draggable.type === "files") files = draggable.files || [];
+        if (files.length === 0 || !files.every((f) => this.canMoveInto(f, folder))) return;
+
+        if (isOver) this.hoverFolder(expandOnHover ? folder : null);
+        else {
+          this.hoverFolder(null);
+          this.moveInto(files, folder);
+        }
+        return {
+          action: `'${folder.name}' 폴더로 이동`,
+          dropEffect: "move",
+          hoverEl: el,
+          hoverClass: "is-being-dragged-over",
+        };
+      },
+      true
+    );
+  }
+
+  // 접힌 폴더 위에 잠시 머무르면 펼침 (기본 탐색기처럼 0.75초)
+  hoverFolder(folder) {
+    const p = folder ? folder.path : null;
+    if (this.hoverPath === p) return;
+    this.hoverPath = p;
+    window.clearTimeout(this.hoverTimer);
+    if (!p) return;
+    this.hoverTimer = window.setTimeout(() => {
+      if (this.hoverPath !== p) return;
+      const set = this.expanded;
+      if (set.has(p)) return;
+      set.add(p);
+      this.setExpanded(set);
+      this.render();
+    }, 750);
+  }
+
+  // 마운트 링크 자체나 마운트 폴더는 옮기지 않음 (원본 대신 링크가 옮겨지는 일 방지)
+  isProtected(file) {
+    const root = this.plugin.mountRootVaultPath;
+    if (file.path === root || file.path === "/" || !file.path) return true;
+    return file instanceof TFolder && file.parent && file.parent.path === root;
+  }
+
+  canMoveInto(file, folder) {
+    if (!(file instanceof TFile || file instanceof TFolder) || this.isProtected(file)) return false;
+    if (file === folder) return false;
+    if (file instanceof TFolder && folder.path.startsWith(file.path + "/")) return false;
+    return true;
+  }
+
+  async moveInto(files, folder) {
+    // 함께 끈 폴더 안의 항목은 폴더와 같이 옮겨지므로 뺌
+    const top = files.filter((f) => !files.some((o) => o !== f && o instanceof TFolder && f.path.startsWith(o.path + "/")));
+    let moved = 0;
+    for (const f of top) {
+      if (f.parent === folder) continue;
+      const dest = this.uniqueChildPath(folder.path, f.name, f instanceof TFolder);
+      try {
+        await this.app.fileManager.renameFile(f, dest);
+        moved++;
+      } catch (e) {
+        new Notice(`이동 실패: ${f.name} (${e.message})`);
+      }
+    }
+    if (moved === 0) return;
+    const cur = this.current;
+    if (cur && folder.path !== cur.folder.path) {
+      const set = this.expanded;
+      set.add(folder.path);
+      this.setExpanded(set);
+    }
+    this.render();
   }
 
   showSortMenu(e) {
@@ -707,15 +907,13 @@ class MountView extends ItemView {
     }
   }
 
-  async newNote(root) {
-    const dir = this.targetFolder(root);
+  async newNote(root, dir = this.targetFolder(root)) {
     const file = await this.app.vault.create(this.uniquePath(dir.path, "Untitled", ".md"), "");
     this.expandTo(file);
     await this.app.workspace.getLeaf(false).openFile(file, { state: { mode: "source" }, eState: { rename: "all" } });
   }
 
-  newFolder(root) {
-    const dir = this.targetFolder(root);
+  newFolder(root, dir = this.targetFolder(root)) {
     new NameModal(this.app, "새 폴더 이름", "Untitled", async (name) => {
       const clean = name.trim().replace(/[\\/:]/g, "_");
       if (!clean) return;
@@ -731,6 +929,89 @@ class MountView extends ItemView {
       this.setExpanded(set);
       this.render();
     }).open();
+  }
+
+  // 겹치지 않는 이름 ("이름 1.확장자", "이름 2.확장자" …)
+  uniqueChildPath(dir, name, isDir) {
+    const ext = isDir ? "" : path.extname(name);
+    const base = ext ? name.slice(0, -ext.length) : name;
+    return this.uniquePath(dir, base, ext);
+  }
+
+  // 원본은 그대로 두고 Obsidian vault API 로 복사 (그래야 바로 인덱싱되고 트리에 나타남)
+  async copyIntoFolder(srcPaths, folder) {
+    const folderReal = realpathOrNull(path.join(this.plugin.vaultBase, folder.path));
+    let copied = 0;
+    let skipped = 0;
+    let lastFile = null;
+    for (const src of srcPaths) {
+      let st;
+      try {
+        st = fs.statSync(src);
+      } catch (e) {
+        new Notice(`찾을 수 없습니다: ${src}`);
+        continue;
+      }
+      if (!st.isDirectory() && !this.isCopyableFile(src)) {
+        skipped++;
+        continue;
+      }
+      if (st.isDirectory() && folderReal && isSameOrInside(folderReal, realpathOrNull(src) || src)) {
+        new Notice(`폴더를 자기 안으로 복사할 수 없습니다: ${path.basename(src)}`);
+        continue;
+      }
+      try {
+        const dest = this.uniqueChildPath(folder.path, path.basename(src), st.isDirectory());
+        const r = await this.copyEntry(src, dest, st);
+        lastFile = r.file;
+        skipped += r.skipped;
+        copied++;
+      } catch (e) {
+        new Notice(`복사 실패: ${path.basename(src)} (${e.message})`);
+      }
+    }
+    if (skipped > 0) new Notice(`Obsidian이 지원하지 않는 형식이라 ${skipped}개 파일은 복사하지 않았습니다.`);
+    if (copied === 0) return;
+
+    const set = this.expanded;
+    if (folder.path !== (this.current && this.current.folder.path)) set.add(folder.path);
+    this.setExpanded(set);
+    this.selectedFolder = folder.path;
+    this.render();
+    if (copied === 1 && lastFile instanceof TFile) {
+      const el = this.contentEl.querySelector(`.nav-file-title[data-path="${CSS.escape(lastFile.path)}"]`);
+      if (el) el.scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  // 폴더는 통째로 따라 들어가되, 안의 파일도 지원 형식만 복사. 숨김 파일(.DS_Store, .git 등)은 건너뜀
+  // 반환: { file: 만든 TFile/TFolder, skipped: 건너뛴 파일 수 }
+  async copyEntry(src, dest, st) {
+    const vault = this.app.vault;
+    if (st.isDirectory()) {
+      await vault.createFolder(dest);
+      let skipped = 0;
+      for (const name of fs.readdirSync(src)) {
+        if (name.startsWith(".")) continue;
+        const childSrc = path.join(src, name);
+        let childSt;
+        try {
+          childSt = fs.statSync(childSrc);
+        } catch (e) {
+          continue; // 깨진 링크 등은 건너뜀
+        }
+        if (!childSt.isDirectory() && !this.isCopyableFile(name)) {
+          skipped++;
+          continue;
+        }
+        const r = await this.copyEntry(childSrc, normalizePath(`${dest}/${name}`), childSt);
+        skipped += r.skipped;
+      }
+      return { file: vault.getAbstractFileByPath(dest), skipped };
+    }
+    const buf = fs.readFileSync(src);
+    const data = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+    return { file: await vault.createBinary(dest, data), skipped: 0 };
   }
 
   // 파일의 상위 폴더들을 모두 펼침 (현재 마운트 안일 때만)
@@ -775,8 +1056,9 @@ class MountView extends ItemView {
 
 // 이름 하나 입력받는 작은 모달
 class NameModal extends Modal {
-  constructor(app, title, value, onSubmit) {
+  constructor(app, title, value, onSubmit, buttonText = "만들기") {
     super(app);
+    this.buttonText = buttonText;
     this.title = title;
     this.value = value;
     this.onSubmit = onSubmit;
@@ -791,7 +1073,7 @@ class NameModal extends Modal {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.isComposing) done();
     });
-    new Setting(this.contentEl).addButton((b) => b.setButtonText("만들기").setCta().onClick(done));
+    new Setting(this.contentEl).addButton((b) => b.setButtonText(this.buttonText).setCta().onClick(done));
     setTimeout(() => {
       input.focus();
       input.select();

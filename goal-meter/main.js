@@ -255,6 +255,15 @@ function update(wrap) {
   maxEl.textContent = meter.getAttribute("max") ?? "1";
   minEl.toggle(o.showMin);
   maxEl.toggle(o.showMax);
+  // 목표 선이 가리키는 목표값 (우측 끝, 옅게)
+  let tgtEl = wrap.querySelector(".goal-meter-target");
+  if (!tgtEl) tgtEl = wrap.querySelector(`.${BAR_CLS}`)?.createSpan({ cls: "goal-meter-target" });
+  if (tgtEl) {
+    const mn = Number(meter.getAttribute("min") ?? 0);
+    const mx = Number(meter.getAttribute("max") ?? 1);
+    tgtEl.textContent = String(Math.ceil(Math.round((mn + ((mx - mn) * line) / 100) * 1e6) / 1e6));
+    tgtEl.toggle(o.showLine);
+  }
   const valEl = wrap.querySelector(".goal-meter-value");
   if (valEl) {
     valEl.textContent = meter.getAttribute("value") ?? "0";

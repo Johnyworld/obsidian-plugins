@@ -1,0 +1,946 @@
+"use strict";
+const { Plugin, TextFileView, Menu, Notice, PluginSettingTab, Setting, TFolder, setIcon, normalizePath } = require("obsidian");
+
+const VIEW_TYPE = "csv";
+const EXTENSIONS = ["csv", "tsv"];
+const HISTORY_LIMIT = 200;
+const DEFAULT_SETTINGS = { headerByDefault: true, headerFiles: {} };
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+// ─────────────────────────────── CSV 읽기·쓰기 (RFC 4180)
+
+function parseCsv(text, delim) {
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  let pending = false; // 마지막 줄바꿈 뒤에 읽은 글자가 있는지
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else inQuotes = false;
+      } else field += ch;
+      continue;
+    }
+    if (ch === '"' && field === "") {
+      inQuotes = true;
+      pending = true;
+    } else if (ch === delim) {
+      row.push(field);
+      field = "";
+      pending = true;
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+      pending = false;
+    } else {
+      field += ch;
+      pending = true;
+    }
+  }
+  if (pending) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function quoteField(v, delim) {
+  if (v.includes(delim) || v.includes('"') || v.includes("\n") || v.includes("\r")) {
+    return '"' + v.replace(/"/g, '""') + '"';
+  }
+  return v;
+}
+
+function serializeCsv(rows, delim, eol, trailingEol) {
+  const out = rows.map((r) => r.map((v) => quoteField(v, delim)).join(delim)).join(eol);
+  return rows.length && trailingEol ? out + eol : out;
+}
+
+// .tsv 는 탭. .csv 는 첫 줄에서 쉼표·세미콜론·탭 중 많은 쪽
+function detectDelimiter(text, ext) {
+  if (ext === "tsv") return "\t";
+  const line = text.split(/\r?\n/, 1)[0] || "";
+  const count = (ch) => line.split(ch).length - 1;
+  const comma = count(","), semi = count(";"), tab = count("\t");
+  if (tab > comma && tab >= semi) return "\t";
+  if (semi > comma) return ";";
+  return ",";
+}
+
+// 0 → A, 25 → Z, 26 → AA
+function colName(i) {
+  let s = "";
+  for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
+  return s;
+}
+
+// ─────────────────────────────── 표 화면
+
+class CsvView extends TextFileView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.rows = [];
+    this.delim = ",";
+    this.eol = "\n";
+    this.trailingEol = true;
+    this.bom = false;
+    this.headerMode = plugin.settings.headerByDefault;
+    this.sourceMode = false;
+    this.nCols = 1;
+    this.anchor = { r: 0, c: 0 }; // 활성 셀 (편집 대상)
+    this.focusCell = { r: 0, c: 0 }; // 범위 선택의 반대쪽 끝
+    this.cellEls = [];
+    this.marked = [];
+    this.editing = false;
+    this.composing = false;
+    this.editCell = null;
+    this.editOriginal = "";
+    this.dragging = null;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.buildDom();
+  }
+
+  getViewType() {
+    return VIEW_TYPE;
+  }
+
+  getIcon() {
+    return "table";
+  }
+
+  canAcceptExtension(ext) {
+    return EXTENSIONS.includes(ext);
+  }
+
+  onload() {
+    super.onload();
+    this.sourceAction = this.addAction("file-code-2", "원본 텍스트로 편집", () => this.toggleSource());
+    this.headerAction = this.addAction("heading", "첫 행을 머리글로", () => this.toggleHeader());
+    this.updateActions();
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf === this.leaf) window.setTimeout(() => this.focusInput(), 0);
+      })
+    );
+  }
+
+  // ── DOM
+
+  buildDom() {
+    const el = this.contentEl;
+    el.addClass("csv-editor");
+    this.scrollEl = el.createDiv("csv-editor-scroller");
+    this.wrapEl = this.scrollEl.createDiv("csv-editor-wrap");
+    this.tableEl = this.wrapEl.createEl("table", { cls: "csv-editor-table" });
+    this.inputEl = this.wrapEl.createEl("textarea", {
+      cls: "csv-editor-input",
+      attr: { spellcheck: "false", rows: "1", "aria-label": "셀 편집" },
+    });
+    this.addRowEl = this.wrapEl.createDiv({ cls: "csv-editor-add-row" });
+    setIcon(this.addRowEl.createSpan("csv-editor-add-icon"), "plus");
+    this.addRowEl.createSpan({ text: "새 행" });
+
+    this.sourceEl = el.createEl("textarea", { cls: "csv-editor-source", attr: { spellcheck: "false" } });
+    this.sourceEl.hide();
+
+    const doc = el.ownerDocument;
+    this.registerDomEvent(this.scrollEl, "mousedown", (e) => this.onMouseDown(e));
+    this.registerDomEvent(this.scrollEl, "dblclick", (e) => this.onDblClick(e));
+    this.registerDomEvent(this.scrollEl, "contextmenu", (e) => this.onContextMenu(e));
+    this.registerDomEvent(doc, "mousemove", (e) => this.onMouseMove(e));
+    this.registerDomEvent(doc, "mouseup", () => (this.dragging = null));
+    this.registerDomEvent(this.addRowEl, "click", () => this.appendRow());
+
+    const input = this.inputEl;
+    this.registerDomEvent(input, "keydown", (e) => this.onKeyDown(e));
+    this.registerDomEvent(input, "input", () => {
+      if (!this.editing) {
+        if (input.value) this.startEdit(false);
+      } else this.placeOverlays();
+    });
+    this.registerDomEvent(input, "compositionstart", () => {
+      this.composing = true;
+      if (!this.editing) this.startEdit(false);
+    });
+    this.registerDomEvent(input, "compositionend", () => {
+      this.composing = false;
+      this.placeOverlays();
+    });
+    this.registerDomEvent(input, "blur", () => this.commitEdit());
+    this.registerDomEvent(input, "copy", (e) => this.onCopy(e, false));
+    this.registerDomEvent(input, "cut", (e) => this.onCopy(e, true));
+    this.registerDomEvent(input, "paste", (e) => this.onPaste(e));
+    this.registerDomEvent(this.sourceEl, "input", () => this.requestSave());
+  }
+
+  updateActions() {
+    if (this.headerAction) {
+      this.headerAction.toggleClass("is-active", this.headerMode);
+      this.headerAction.setAttr("aria-label", this.headerMode ? "첫 행을 머리글로 쓰지 않기" : "첫 행을 머리글로");
+    }
+    if (this.sourceAction) {
+      setIcon(this.sourceAction, this.sourceMode ? "table" : "file-code-2");
+      this.sourceAction.setAttr("aria-label", this.sourceMode ? "표로 보기" : "원본 텍스트로 편집");
+    }
+  }
+
+  // ── 파일 읽기·쓰기
+
+  loadText(text) {
+    this.bom = text.charCodeAt(0) === 0xfeff;
+    if (this.bom) text = text.slice(1);
+    this.eol = text.includes("\r\n") ? "\r\n" : "\n";
+    this.trailingEol = text === "" || /[\r\n]$/.test(text);
+    this.delim = detectDelimiter(text, this.file && this.file.extension);
+    this.rows = parseCsv(text, this.delim);
+  }
+
+  serialize() {
+    return serializeCsv(this.rows, this.delim, this.eol, this.trailingEol);
+  }
+
+  getViewData() {
+    return (this.bom ? "﻿" : "") + (this.sourceMode ? this.sourceEl.value : this.serialize());
+  }
+
+  setViewData(data, clear) {
+    this.endEdit();
+    if (clear) {
+      this.undoStack = [];
+      this.redoStack = [];
+      this.anchor = { r: 0, c: 0 };
+      this.focusCell = { r: 0, c: 0 };
+      if (this.file) this.headerMode = this.plugin.getHeader(this.file.path);
+      this.updateActions();
+    }
+    this.loadText(data);
+    if (this.sourceMode) this.sourceEl.value = this.serialize();
+    this.render();
+  }
+
+  clear() {
+    this.rows = [];
+    this.undoStack = [];
+    this.redoStack = [];
+  }
+
+  async onUnloadFile(file) {
+    this.commitEdit();
+    return super.onUnloadFile(file);
+  }
+
+  onResize() {
+    this.placeOverlays();
+  }
+
+  save() {
+    this.requestSave();
+  }
+
+  // ── 데이터
+
+  numRows() {
+    return Math.max(this.rows.length, 1);
+  }
+
+  computeCols() {
+    let n = 1;
+    for (const r of this.rows) if (r.length > n) n = r.length;
+    return n;
+  }
+
+  getCell(r, c) {
+    const row = this.rows[r];
+    return row && row[c] != null ? row[c] : "";
+  }
+
+  // 빈 값은 줄 끝을 늘리지 않아서, 열 개수가 들쭉날쭉한 파일도 그대로 저장됨
+  setCell(r, c, v) {
+    if (r >= this.rows.length) {
+      if (v === "") return;
+      while (this.rows.length <= r) this.rows.push([]);
+    }
+    const row = this.rows[r];
+    if (c >= row.length) {
+      if (v === "") return;
+      while (row.length < c) row.push("");
+      row.push(v);
+    } else row[c] = v;
+  }
+
+  firstDataRow() {
+    return this.headerMode ? 1 : 0;
+  }
+
+  // ── 그리기
+
+  render() {
+    if (this.sourceMode) return;
+    const nR = this.numRows();
+    const nC = (this.nCols = this.computeCols());
+    const table = this.tableEl;
+    table.empty();
+    this.cellEls = [];
+    this.marked = [];
+    this.colHeadEls = [];
+
+    const thead = table.createEl("thead");
+    const headTr = thead.createEl("tr");
+    if (this.headerMode) {
+      this.cellEls[0] = [];
+      for (let c = 0; c < nC; c++) this.cellEls[0][c] = this.makeCell(headTr, "th", 0, c);
+    } else {
+      for (let c = 0; c < nC; c++) {
+        const th = headTr.createEl("th", { cls: "csv-editor-colhead" });
+        th.createDiv({ cls: "csv-editor-text", text: colName(c) });
+        th.dataset.col = String(c);
+        this.colHeadEls[c] = th;
+      }
+    }
+    const addCol = headTr.createEl("th", { cls: "csv-editor-filler" });
+    const addColBtn = addCol.createDiv({ cls: "csv-editor-add-col clickable-icon", attr: { "aria-label": "열 추가" } });
+    setIcon(addColBtn, "plus");
+    addColBtn.addEventListener("click", () => this.insertCols(this.nCols, 1));
+
+    const tbody = table.createEl("tbody");
+    for (let r = this.firstDataRow(); r < nR; r++) {
+      const tr = tbody.createEl("tr");
+      this.cellEls[r] = [];
+      for (let c = 0; c < nC; c++) this.cellEls[r][c] = this.makeCell(tr, "td", r, c);
+      tr.createEl("td", { cls: "csv-editor-filler" });
+    }
+
+    this.clampSelection();
+    this.updateSelection(false);
+  }
+
+  makeCell(tr, tag, r, c) {
+    const el = tr.createEl(tag, { cls: "csv-editor-cell" });
+    el.dataset.r = String(r);
+    el.dataset.c = String(c);
+    el.createDiv({ cls: "csv-editor-text", text: this.getCell(r, c) });
+    return el;
+  }
+
+  refreshCell(r, c) {
+    const el = this.cellEls[r] && this.cellEls[r][c];
+    if (el) el.firstChild.textContent = this.getCell(r, c);
+  }
+
+  // ── 선택
+
+  range() {
+    const a = this.anchor, f = this.focusCell;
+    return {
+      r1: Math.min(a.r, f.r), r2: Math.max(a.r, f.r),
+      c1: Math.min(a.c, f.c), c2: Math.max(a.c, f.c),
+    };
+  }
+
+  clampSelection() {
+    const maxR = this.numRows() - 1, maxC = this.nCols - 1;
+    for (const p of [this.anchor, this.focusCell]) {
+      p.r = Math.max(0, Math.min(p.r, maxR));
+      p.c = Math.max(0, Math.min(p.c, maxC));
+    }
+  }
+
+  select(r, c, extend) {
+    if (extend) this.focusCell = { r, c };
+    else {
+      this.anchor = { r, c };
+      this.focusCell = { r, c };
+    }
+    this.updateSelection(true);
+  }
+
+  selectCols(c, extend) {
+    const last = this.numRows() - 1;
+    const top = Math.min(this.firstDataRow(), last);
+    if (extend) {
+      this.anchor = { r: top, c: this.anchor.c };
+      this.focusCell = { r: last, c };
+    } else {
+      this.anchor = { r: top, c };
+      this.focusCell = { r: last, c };
+    }
+    this.updateSelection(false);
+  }
+
+  selectAll() {
+    this.anchor = { r: 0, c: 0 };
+    this.focusCell = { r: this.numRows() - 1, c: this.nCols - 1 };
+    this.updateSelection(false);
+  }
+
+  inRange(r, c) {
+    const g = this.range();
+    return r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2;
+  }
+
+  move(dr, dc, extend, jump) {
+    const base = extend ? this.focusCell : this.anchor;
+    const maxR = this.numRows() - 1, maxC = this.nCols - 1;
+    let r = jump ? (dr < 0 ? 0 : dr > 0 ? maxR : base.r) : base.r + dr;
+    let c = jump ? (dc < 0 ? 0 : dc > 0 ? maxC : base.c) : base.c + dc;
+    r = Math.max(0, Math.min(r, maxR));
+    c = Math.max(0, Math.min(c, maxC));
+    this.select(r, c, extend);
+  }
+
+  updateSelection(scroll) {
+    this.markSelection();
+    this.placeOverlays();
+    if (scroll) {
+      const el = this.cellEls[this.focusCell.r] && this.cellEls[this.focusCell.r][this.focusCell.c];
+      if (el) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  rectOf(r, c) {
+    const el = this.cellEls[r] && this.cellEls[r][c];
+    if (!el) return null;
+    const w = this.wrapEl.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    return { left: b.left - w.left, top: b.top - w.top, width: b.width, height: b.height };
+  }
+
+  // 선택 표시는 셀 자체에 그려서, 스크롤하면 고정된 머리글 아래로 들어가게 함
+  markSelection() {
+    for (const el of this.marked) el.removeClass("is-selected", "is-active");
+    this.marked = [];
+    const g = this.range();
+    if (g.r1 !== g.r2 || g.c1 !== g.c2) {
+      for (let r = g.r1; r <= g.r2; r++) {
+        const row = this.cellEls[r];
+        if (!row) continue;
+        for (let c = g.c1; c <= g.c2; c++) {
+          if (!row[c]) continue;
+          row[c].addClass("is-selected");
+          this.marked.push(row[c]);
+        }
+      }
+    }
+    const a = this.cellEls[this.anchor.r] && this.cellEls[this.anchor.r][this.anchor.c];
+    if (a) {
+      a.addClass("is-active");
+      this.marked.push(a);
+    }
+  }
+
+  // 편집 입력창을 활성 셀 위에 맞춤
+  placeOverlays() {
+    const a = this.rectOf(this.anchor.r, this.anchor.c);
+    if (!a) return;
+    const s = this.inputEl.style;
+    s.left = a.left + "px";
+    s.top = a.top + "px";
+    if (this.editing) {
+      s.width = Math.max(a.width, 200) + "px";
+      s.height = "auto";
+      s.height = Math.max(a.height, this.inputEl.scrollHeight) + "px";
+    } else {
+      s.width = a.width + "px";
+      s.height = a.height + "px";
+    }
+  }
+
+  focusInput() {
+    if (!this.sourceMode && this.containerEl.isShown()) this.inputEl.focus({ preventScroll: true });
+  }
+
+  // ── 편집
+
+  startEdit(keepValue) {
+    if (this.editing || this.sourceMode) return;
+    this.editing = true;
+    this.editCell = { ...this.anchor };
+    this.editOriginal = this.getCell(this.anchor.r, this.anchor.c);
+    if (keepValue) this.inputEl.value = this.editOriginal;
+    this.inputEl.addClass("is-editing");
+    this.contentEl.addClass("is-editing");
+    this.placeOverlays();
+    if (keepValue) {
+      const n = this.inputEl.value.length;
+      this.inputEl.setSelectionRange(n, n);
+    }
+    this.inputEl.focus({ preventScroll: true });
+  }
+
+  endEdit() {
+    if (!this.editing) return;
+    this.editing = false;
+    this.composing = false;
+    this.inputEl.removeClass("is-editing");
+    this.contentEl.removeClass("is-editing");
+    this.inputEl.value = "";
+    this.placeOverlays();
+  }
+
+  commitEdit() {
+    if (!this.editing) return;
+    const v = this.inputEl.value;
+    const { r, c } = this.editCell;
+    this.endEdit();
+    if (v === this.editOriginal) return;
+    this.pushHistory();
+    this.setCell(r, c, v);
+    this.refreshCell(r, c);
+    this.placeOverlays();
+    this.save();
+  }
+
+  clearRange() {
+    const g = this.range();
+    let any = false;
+    for (let r = g.r1; r <= g.r2 && !any; r++) for (let c = g.c1; c <= g.c2; c++) if (this.getCell(r, c)) any = true;
+    if (!any) return;
+    this.pushHistory();
+    for (let r = g.r1; r <= g.r2; r++) {
+      for (let c = g.c1; c <= g.c2; c++) {
+        this.setCell(r, c, "");
+        this.refreshCell(r, c);
+      }
+    }
+    this.placeOverlays();
+    this.save();
+  }
+
+  // ── 키보드
+
+  onKeyDown(e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    const k = e.key;
+    if (this.editing) {
+      if (k === "Enter" && e.altKey) {
+        e.preventDefault();
+        this.inputEl.setRangeText("\n", this.inputEl.selectionStart, this.inputEl.selectionEnd, "end");
+        this.placeOverlays();
+      } else if (k === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        this.commitEdit();
+        this.move(1, 0, false, false);
+      } else if (k === "Tab") {
+        e.preventDefault();
+        this.commitEdit();
+        this.move(0, e.shiftKey ? -1 : 1, false, false);
+      } else if (k === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.endEdit();
+      }
+      return;
+    }
+
+    const mod = e.metaKey || e.ctrlKey;
+    let handled = true;
+    if (mod && !e.altKey && k.toLowerCase() === "z") e.shiftKey ? this.redo() : this.undo();
+    else if (mod && k.toLowerCase() === "y") this.redo();
+    else if (mod && k.toLowerCase() === "a") this.selectAll();
+    else if (k === "ArrowUp") this.move(-1, 0, e.shiftKey, mod);
+    else if (k === "ArrowDown") this.move(1, 0, e.shiftKey, mod);
+    else if (k === "ArrowLeft") this.move(0, -1, e.shiftKey, mod);
+    else if (k === "ArrowRight") this.move(0, 1, e.shiftKey, mod);
+    else if (k === "Tab") this.move(0, e.shiftKey ? -1 : 1, false, false);
+    else if (k === "Enter" || k === "F2") this.startEdit(true);
+    else if (k === "Backspace" || k === "Delete") this.clearRange();
+    else handled = false;
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }
+
+  // ── 마우스
+
+  hitTest(target) {
+    if (!target || !target.closest) return null;
+    const cell = target.closest(".csv-editor-cell");
+    if (cell && this.tableEl.contains(cell)) return { r: +cell.dataset.r, c: +cell.dataset.c };
+    const col = target.closest(".csv-editor-colhead");
+    if (col && this.tableEl.contains(col)) return { col: +col.dataset.col };
+    return null;
+  }
+
+  onMouseDown(e) {
+    if (this.sourceMode || e.target === this.inputEl) return;
+    if (e.target.closest && e.target.closest(".csv-editor-add-col, .csv-editor-add-row")) return;
+    const hit = this.hitTest(e.target);
+    if (!hit) {
+      this.commitEdit();
+      this.focusInput();
+      return;
+    }
+    if (e.button !== 0 && e.button !== 2) return;
+    e.preventDefault();
+    this.commitEdit();
+    const extend = e.shiftKey && e.button === 0;
+    if (hit.col != null) {
+      const g = this.range();
+      const whole = g.r1 <= this.firstDataRow() && g.r2 === this.numRows() - 1;
+      if (!(e.button === 2 && whole && hit.col >= g.c1 && hit.col <= g.c2)) this.selectCols(hit.col, extend);
+      if (e.button === 0) this.dragging = "col";
+    } else {
+      if (!(e.button === 2 && this.inRange(hit.r, hit.c))) this.select(hit.r, hit.c, extend);
+      if (e.button === 0) this.dragging = "cell";
+    }
+    this.focusInput();
+  }
+
+  onMouseMove(e) {
+    if (!this.dragging) return;
+    const hit = this.hitTest(e.target);
+    if (!hit) return;
+    if (this.dragging === "cell" && hit.r != null) {
+      if (hit.r !== this.focusCell.r || hit.c !== this.focusCell.c) this.select(hit.r, hit.c, true);
+    } else if (this.dragging === "col" && hit.col != null && hit.col !== this.focusCell.c) {
+      this.selectCols(hit.col, true);
+    }
+  }
+
+  onDblClick(e) {
+    const hit = this.hitTest(e.target);
+    if (hit && hit.r != null) {
+      this.select(hit.r, hit.c, false);
+      this.startEdit(true);
+    }
+  }
+
+  onContextMenu(e) {
+    if (this.sourceMode || !this.hitTest(e.target)) return;
+    e.preventDefault();
+    this.showMenu(e);
+  }
+
+  showMenu(e) {
+    const g = this.range();
+    const nr = g.r2 - g.r1 + 1, nc = g.c2 - g.c1 + 1;
+    const menu = new Menu();
+    const add = (title, icon, fn) => menu.addItem((i) => i.setTitle(title).setIcon(icon).onClick(fn));
+    const onlyHeader = this.headerMode && g.r2 === 0;
+    if (!onlyHeader) {
+      add("위에 행 삽입", "arrow-up-to-line", () => this.insertRows(Math.max(g.r1, this.firstDataRow()), nr));
+      add("아래에 행 삽입", "arrow-down-to-line", () => this.insertRows(g.r2 + 1, nr));
+    }
+    add("왼쪽에 열 삽입", "arrow-left-to-line", () => this.insertCols(g.c1, nc));
+    add("오른쪽에 열 삽입", "arrow-right-to-line", () => this.insertCols(g.c2 + 1, nc));
+    menu.addSeparator();
+    const ascTitle = this.headerMode ? `'${this.getCell(0, this.anchor.c) || colName(this.anchor.c)}' 오름차순 정렬` : "오름차순 정렬";
+    add(ascTitle, "arrow-up-narrow-wide", () => this.sortBy(this.anchor.c, 1));
+    add(ascTitle.replace("오름차순", "내림차순"), "arrow-down-wide-narrow", () => this.sortBy(this.anchor.c, -1));
+    menu.addSeparator();
+    add("복사", "copy", () => navigator.clipboard.writeText(this.rangeText()));
+    add("내용 지우기", "eraser", () => this.clearRange());
+    menu.addSeparator();
+    if (!onlyHeader) {
+      menu.addItem((i) =>
+        i.setTitle(nr > 1 ? `행 ${nr}개 삭제` : "행 삭제").setIcon("trash-2").setWarning(true)
+          .onClick(() => this.deleteRows(g.r1, g.r2))
+      );
+    }
+    menu.addItem((i) =>
+      i.setTitle(nc > 1 ? `열 ${nc}개 삭제` : "열 삭제").setIcon("trash-2").setWarning(true)
+        .onClick(() => this.deleteCols(g.c1, g.c2))
+    );
+    menu.onHide(() => this.focusInput());
+    menu.showAtMouseEvent(e);
+  }
+
+  // ── 클립보드 (스프레드시트와 주고받기 쉽게 탭 구분)
+
+  rangeText() {
+    const g = this.range();
+    if (g.r1 === g.r2 && g.c1 === g.c2) return this.getCell(g.r1, g.c1);
+    const lines = [];
+    for (let r = g.r1; r <= g.r2; r++) {
+      const cells = [];
+      for (let c = g.c1; c <= g.c2; c++) cells.push(quoteField(this.getCell(r, c), "\t"));
+      lines.push(cells.join("\t"));
+    }
+    return lines.join("\n");
+  }
+
+  onCopy(e, cut) {
+    if (this.editing) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", this.rangeText());
+    if (cut) this.clearRange();
+  }
+
+  onPaste(e) {
+    if (this.editing) return;
+    e.preventDefault();
+    const text = e.clipboardData && e.clipboardData.getData("text/plain");
+    if (!text) return;
+    const block = /[\t\n\r]/.test(text) ? parseCsv(text, "\t") : [[text]];
+    if (!block.length) return;
+    this.pushHistory();
+    const g = this.range();
+    const single = block.length === 1 && block[0].length === 1;
+    if (single && (g.r1 !== g.r2 || g.c1 !== g.c2)) {
+      for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) this.setCell(r, c, block[0][0]);
+    } else {
+      const { r: r0, c: c0 } = this.anchor;
+      let w = 1;
+      block.forEach((row, i) => {
+        w = Math.max(w, row.length);
+        row.forEach((v, j) => this.setCell(r0 + i, c0 + j, v));
+      });
+      this.anchor = { r: r0, c: c0 };
+      this.focusCell = { r: r0 + block.length - 1, c: c0 + w - 1 };
+    }
+    this.render();
+    this.save();
+  }
+
+  // ── 행·열 바꾸기
+
+  insertRows(at, n) {
+    this.pushHistory();
+    while (this.rows.length < at) this.rows.push(new Array(this.nCols).fill(""));
+    const fresh = Array.from({ length: n }, () => new Array(this.nCols).fill(""));
+    this.rows.splice(at, 0, ...fresh);
+    this.anchor = { r: at, c: this.anchor.c };
+    this.focusCell = { r: at + n - 1, c: this.anchor.c };
+    this.render();
+    this.save();
+  }
+
+  appendRow() {
+    this.commitEdit();
+    const at = Math.max(this.rows.length, this.firstDataRow());
+    this.insertRows(at, 1);
+    this.select(at, 0, false);
+    this.focusInput();
+  }
+
+  deleteRows(r1, r2) {
+    this.pushHistory();
+    this.rows.splice(r1, r2 - r1 + 1);
+    this.focusCell = { ...this.anchor };
+    this.render();
+    this.save();
+  }
+
+  insertCols(at, n) {
+    this.commitEdit();
+    this.pushHistory();
+    if (!this.rows.length) this.rows.push([]);
+    for (const row of this.rows) {
+      while (row.length < at) row.push("");
+      row.splice(at, 0, ...new Array(n).fill(""));
+    }
+    this.anchor = { r: this.anchor.r, c: at };
+    this.focusCell = { r: this.anchor.r, c: at + n - 1 };
+    this.render();
+    this.save();
+    this.updateSelection(true);
+    this.focusInput();
+  }
+
+  deleteCols(c1, c2) {
+    this.pushHistory();
+    for (const row of this.rows) if (c1 < row.length) row.splice(c1, c2 - c1 + 1);
+    this.focusCell = { ...this.anchor };
+    this.render();
+    this.save();
+  }
+
+  sortBy(c, dir) {
+    const start = this.firstDataRow();
+    const body = this.rows.slice(start);
+    if (body.length < 2) return;
+    this.pushHistory();
+    body.sort((a, b) => {
+      const x = a[c] || "", y = b[c] || "";
+      if (!x || !y) return x ? -1 : y ? 1 : 0; // 빈 칸은 항상 끝으로
+      return dir * collator.compare(x, y);
+    });
+    this.rows = this.rows.slice(0, start).concat(body);
+    this.render();
+    this.save();
+  }
+
+  // ── 되돌리기
+
+  snapshot() {
+    return { rows: this.rows.map((r) => r.slice()), anchor: { ...this.anchor }, focus: { ...this.focusCell } };
+  }
+
+  pushHistory() {
+    this.undoStack.push(this.snapshot());
+    if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+    this.redoStack.length = 0;
+  }
+
+  restore(s) {
+    this.rows = s.rows;
+    this.anchor = s.anchor;
+    this.focusCell = s.focus;
+    this.render();
+    this.updateSelection(true);
+    this.save();
+  }
+
+  undo() {
+    const s = this.undoStack.pop();
+    if (!s) return;
+    this.redoStack.push(this.snapshot());
+    this.restore(s);
+  }
+
+  redo() {
+    const s = this.redoStack.pop();
+    if (!s) return;
+    this.undoStack.push(this.snapshot());
+    this.restore(s);
+  }
+
+  // ── 보기 전환
+
+  toggleHeader() {
+    this.commitEdit();
+    this.headerMode = !this.headerMode;
+    if (this.file) this.plugin.setHeader(this.file.path, this.headerMode);
+    this.updateActions();
+    this.render();
+    this.focusInput();
+  }
+
+  toggleSource() {
+    this.commitEdit();
+    if (!this.sourceMode) {
+      this.sourceMode = true;
+      this.sourceEl.value = this.serialize();
+      this.scrollEl.hide();
+      this.sourceEl.show();
+      this.sourceEl.focus();
+    } else {
+      const text = this.sourceEl.value;
+      if (text !== this.serialize()) {
+        this.pushHistory();
+        const bom = this.bom;
+        this.loadText(text);
+        this.bom = bom;
+      }
+      this.sourceMode = false;
+      this.sourceEl.hide();
+      this.scrollEl.show();
+      this.render();
+      this.focusInput();
+    }
+    this.updateActions();
+  }
+}
+
+// ─────────────────────────────── 플러그인
+
+module.exports = class CsvEditorPlugin extends Plugin {
+  async onload() {
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    this.settings.headerFiles = Object.assign({}, this.settings.headerFiles);
+
+    try {
+      this.registerView(VIEW_TYPE, (leaf) => new CsvView(leaf, this));
+      this.registerExtensions(EXTENSIONS, VIEW_TYPE);
+    } catch (err) {
+      console.error("[csv-editor]", err);
+      new Notice("CSV Editor: 다른 플러그인이 이미 CSV 파일을 맡고 있습니다. 예전 CSV 플러그인을 끄고 이 플러그인을 다시 켜 주세요.", 10000);
+      return;
+    }
+
+    this.addCommand({
+      id: "new-csv",
+      name: "새 CSV 파일",
+      callback: () => {
+        const active = this.app.workspace.getActiveFile();
+        this.createCsv(active ? active.parent : this.app.vault.getRoot());
+      },
+    });
+    this.registerEvent(
+      this.app.workspace.on("file-menu", (menu, file) => {
+        if (!(file instanceof TFolder)) return;
+        menu.addItem((i) => i.setSection("action-primary").setTitle("새 CSV 파일").setIcon("table").onClick(() => this.createCsv(file)));
+      })
+    );
+
+    // 머리글 설정은 파일 경로로 기억하므로 이름 바꾸기·삭제를 따라감
+    this.registerEvent(
+      this.app.vault.on("rename", (file, oldPath) => {
+        const map = this.settings.headerFiles;
+        if (oldPath in map) {
+          map[file.path] = map[oldPath];
+          delete map[oldPath];
+          this.saveData(this.settings);
+        }
+      })
+    );
+    this.registerEvent(
+      this.app.vault.on("delete", (file) => {
+        if (file.path in this.settings.headerFiles) {
+          delete this.settings.headerFiles[file.path];
+          this.saveData(this.settings);
+        }
+      })
+    );
+
+    this.addSettingTab(new CsvEditorSettingTab(this.app, this));
+  }
+
+  getHeader(path) {
+    const map = this.settings.headerFiles;
+    return path in map ? map[path] : this.settings.headerByDefault;
+  }
+
+  setHeader(path, value) {
+    if (value === this.settings.headerByDefault) delete this.settings.headerFiles[path];
+    else this.settings.headerFiles[path] = value;
+    this.saveData(this.settings);
+  }
+
+  async createCsv(folder) {
+    const base = !folder || folder.isRoot() ? "" : folder.path + "/";
+    let path;
+    for (let i = 1; ; i++) {
+      path = normalizePath(`${base}제목 없음${i > 1 ? " " + i : ""}.csv`);
+      if (!this.app.vault.getAbstractFileByPath(path)) break;
+    }
+    const file = await this.app.vault.create(path, "이름,값\n,\n");
+    await this.app.workspace.getLeaf(false).openFile(file);
+  }
+};
+
+class CsvEditorSettingTab extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl } = this;
+    containerEl.empty();
+    new Setting(containerEl)
+      .setName("첫 행을 머리글로 보기")
+      .setDesc("새로 여는 CSV 파일의 기본값입니다. 파일마다 화면 오른쪽 위의 머리글 버튼으로 바꿀 수 있고, 바꾼 값은 파일별로 기억합니다.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.headerByDefault).onChange(async (v) => {
+          this.plugin.settings.headerByDefault = v;
+          await this.plugin.saveData(this.plugin.settings);
+        })
+      );
+  }
+}
+
+module.exports.parseCsv = parseCsv;
+module.exports.serializeCsv = serializeCsv;
+module.exports.detectDelimiter = detectDelimiter;

@@ -8,6 +8,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [habit-calendar](habit-calendar) | Shows habits as colored dots on a calendar from a ` ```habit ` (or ` ```habbit `) block. You can check off, add and edit habits right on the calendar. |
 | [inline-icon](inline-icon) | Renders text like `::check::` or `::rocket#3b82f6::` as an inline SVG icon, with autocomplete. |
 | [folder-mount](folder-mount) | Mounts folders outside the vault as symlinks under `Mounts/`, so you can browse and edit them in Obsidian without making them vaults. Desktop only. |
+| [csv-editor](csv-editor) | Opens `.csv` and `.tsv` files as an editable table that looks like a Bases table view. |
 
 ## Install
 
@@ -67,6 +68,21 @@ Keep one hub vault (for example `~/ObsidianHub`) and mount other folders into it
    OBSIDIAN_MOUNT_VAULT="ObsidianHub" "$HOME/dev/obsidian-plugins/folder-mount/finder/open-in-obsidian.sh" "$@"
    ```
 3. Save it as `Obsidian에서 열기`. Right-click a folder in Finder → Quick Actions → `Obsidian에서 열기` mounts it and shows it in the panel. A `.md` file opens directly (Obsidian 1.14+).
+
+## csv-editor
+
+Opens `.csv` and `.tsv` files as a table. The table uses the same theme variables as the Bases table view, so it matches your theme.
+
+- **Edit a cell:** start typing to replace the value, or double-click / press `Enter` / `F2` to edit it. `Enter` saves and moves down, `Tab` moves right, `Esc` cancels. `Option+Enter` or `Shift+Enter` adds a line break inside the cell.
+- **Select:** click, drag or `Shift`+arrow keys. `Cmd`+arrow jumps to the edge, `Cmd+A` selects everything. `Delete` clears the selected cells.
+- **Copy and paste:** copies and pastes tab-separated text, so blocks move to and from Google Sheets, Numbers and Excel.
+- **Rows and columns:** right-click for insert, delete and sort (empty cells sort last). `새 행` under the table and `+` in the header add one at the end.
+- **Header:** the heading button at the top right shows the first row as the table header. Without it, columns are labeled A, B, C. The choice is remembered per file; the default is in the plugin settings.
+- **Raw text:** the code button switches to the file's raw text, for things the table can't do.
+- `Cmd+Z` / `Cmd+Shift+Z` undo and redo table edits.
+- **Saving:** keeps the file's delimiter (`,` or `;`, tab for `.tsv`), line endings, BOM and final newline. Values are quoted only when needed, so a file that quoted every value gets rewritten with fewer quotes.
+- **New file:** right-click a folder → `새 CSV 파일`, or run the command `새 CSV 파일`.
+- Turn off other CSV plugins (for example the old `CSV Editor` by death_au). Only one plugin can handle `.csv` files.
 
 ## Notes
 

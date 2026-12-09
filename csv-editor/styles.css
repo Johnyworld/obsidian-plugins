@@ -1,0 +1,208 @@
+/* Bases 표 보기와 같은 테마 변수를 써서 같은 모양으로 보이게 함 */
+
+.csv-editor.view-content {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.csv-editor-scroller {
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-top: var(--bases-table-row-height, 30px);
+}
+
+.csv-editor-wrap {
+  position: relative;
+  min-width: 100%;
+  width: max-content;
+  padding-bottom: 60px;
+}
+
+.csv-editor-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 0;
+  font-size: var(--bases-table-font-size, var(--font-smaller));
+  color: var(--text-normal);
+}
+
+.csv-editor-table th,
+.csv-editor-table td {
+  height: var(--bases-table-row-height, 30px);
+  padding: 0 var(--size-4-2);
+  border: none;
+  border-bottom: var(--bases-table-row-border-width, 1px) solid var(--table-border-color);
+  box-shadow: none;
+  text-align: start;
+  vertical-align: middle;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 열 구분선: 두 번째 칸부터 왼쪽에 */
+.csv-editor-table th + th,
+.csv-editor-table td + td {
+  border-inline-start: var(--bases-table-column-border-width, 1px) solid var(--table-border-color);
+}
+
+.csv-editor-text {
+  min-width: 24px;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: var(--bases-table-row-height, 30px);
+}
+
+/* 머리글 */
+.csv-editor-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background-color: var(--bases-table-header-background, var(--background-primary));
+  color: var(--bases-table-header-color, var(--text-muted));
+  font-weight: var(--bases-table-header-weight, var(--font-weight));
+  border-top: var(--bases-table-row-border-width, 1px) solid var(--bases-table-border-color, var(--table-border-color));
+  border-bottom-color: var(--bases-table-border-color, var(--table-border-color));
+}
+
+.csv-editor-table thead th.csv-editor-cell:hover,
+.csv-editor-table thead th.csv-editor-colhead:hover {
+  background-color: var(--bases-table-header-background-hover, var(--background-modifier-hover));
+}
+
+/* 행 */
+.csv-editor-table tbody tr:hover > td {
+  background-color: var(--bases-table-row-background-hover, var(--table-row-background-hover));
+}
+
+/* 오른쪽 남는 칸: 줄을 끝까지 그어 주고, 머리글엔 열 추가 버튼 */
+.csv-editor-table .csv-editor-filler {
+  width: 100%;
+  padding: 0;
+}
+
+.csv-editor-add-col {
+  --icon-size: var(--icon-xs);
+  --icon-stroke: var(--icon-xs-stroke-width);
+  display: inline-flex;
+  margin-inline-start: var(--size-2-2);
+  color: var(--text-faint);
+}
+
+.csv-editor-add-col:hover {
+  color: var(--text-muted);
+}
+
+.csv-editor-add-row {
+  --icon-size: var(--icon-xs);
+  --icon-stroke: var(--icon-xs-stroke-width);
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  height: var(--bases-table-row-height, 30px);
+  padding-inline-start: var(--size-4-2);
+  font-size: var(--bases-table-font-size, var(--font-smaller));
+  color: var(--text-faint);
+  cursor: var(--cursor);
+}
+
+.csv-editor-add-row:hover {
+  color: var(--text-muted);
+  background-color: var(--bases-table-row-background-hover, var(--table-row-background-hover));
+}
+
+.csv-editor-add-icon {
+  display: flex;
+}
+
+/* 선택 표시: 셀 안쪽에 그려서 구분선을 덮지 않고, 스크롤하면 머리글 아래로 들어감.
+   화면에 포커스가 있을 때만 보임 */
+.csv-editor-table tbody td.csv-editor-cell {
+  position: relative;
+}
+
+.csv-editor:focus-within .csv-editor-cell.is-selected {
+  background-image: linear-gradient(
+    var(--bases-table-cell-background-selected, var(--table-selection)),
+    var(--bases-table-cell-background-selected, var(--table-selection))
+  );
+}
+
+.csv-editor:focus-within .csv-editor-cell.is-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: var(--bases-table-cell-radius-focus, 2px);
+  box-shadow: inset 0 0 0 1.5px var(--interactive-accent);
+}
+
+.csv-editor.is-editing .csv-editor-cell.is-active::after {
+  display: none;
+}
+
+/* 셀 편집 입력창: 평소엔 투명하게 활성 셀 위에 있다가, 입력을 시작하면 보임 */
+.csv-editor-input {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  padding: calc((var(--bases-table-row-height, 30px) - 1lh) / 2) var(--size-4-2);
+  border: none;
+  border-radius: var(--bases-table-cell-radius-focus, 2px);
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: var(--bases-table-font-size, var(--font-smaller));
+  line-height: var(--line-height-normal);
+  color: var(--text-normal);
+  background: transparent;
+  opacity: 0;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.csv-editor-input.is-editing {
+  opacity: 1;
+  pointer-events: auto;
+  background-color: var(--bases-table-cell-background-active, var(--background-primary));
+  box-shadow: var(--bases-table-cell-shadow-focus, 0 0 0 2px var(--interactive-accent));
+}
+
+.csv-editor-input:focus,
+.csv-editor-input:focus-visible {
+  box-shadow: none;
+}
+
+.csv-editor-input.is-editing:focus,
+.csv-editor-input.is-editing:focus-visible {
+  box-shadow: var(--bases-table-cell-shadow-focus, 0 0 0 2px var(--interactive-accent));
+}
+
+/* 원본 텍스트 편집 */
+.csv-editor-source {
+  flex: 1;
+  width: 100%;
+  margin: 0;
+  padding: var(--size-4-4) var(--file-margins, var(--size-4-8));
+  border: none;
+  border-radius: 0;
+  resize: none;
+  font-family: var(--font-monospace);
+  font-size: var(--font-text-size);
+  line-height: var(--line-height-normal);
+  background: transparent;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.csv-editor-source:focus,
+.csv-editor-source:focus-visible {
+  box-shadow: none;
+}

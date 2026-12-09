@@ -7,10 +7,11 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [goal-meter](goal-meter) | Progress bars (`<meter>`) with a marker at today's position in the current week, month, quarter or year. Page settings go in a ` ```goal-meter ` block. |
 | [habit-calendar](habit-calendar) | Shows habits as colored dots on a calendar from a ` ```habit ` (or ` ```habbit `) block. You can check off, add and edit habits right on the calendar. |
 | [inline-icon](inline-icon) | Renders text like `::check::` or `::rocket#3b82f6::` as an inline SVG icon, with autocomplete. |
+| [folder-mount](folder-mount) | Mounts folders outside the vault as symlinks under `Mounts/`, so you can browse and edit them in Obsidian without making them vaults. Desktop only. |
 
 ## Install
 
-Run the install script. It asks for your vault's folder path (you can drag the folder into the terminal), then installs all three plugins.
+Run the install script. It asks for your vault's folder path (you can drag the folder into the terminal), then installs all plugins.
 
 ```bash
 ./install.sh
@@ -42,6 +43,30 @@ To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plug
 독서: 2026-01-02, 2026-01-04
 week-start: 일
 ```
+
+## folder-mount
+
+Keep one hub vault (for example `~/ObsidianHub`) and mount other folders into it. The original folder gets no `.obsidian` folder.
+
+- **Panel:** click the `마운트 폴더` ribbon icon. The left-sidebar panel first lists the mounted folders as cards. Click a card to go into that folder.
+- **Inside a folder:** the header shows `< folder name` on the left (click it to go back to the cards) and five buttons on the right, like the file explorer: new note, new folder, sort order, auto-reveal current file, expand/collapse all. Click a file to open it (Cmd-click for a new tab); right-click for Obsidian's usual file menu. New notes and folders are created in the original folder.
+- **Remembered:** the folder you're in, which subfolders are open, the sort order and auto-reveal are saved and kept after a restart. You only switch to another mount by going back.
+- **File types:** like the file explorer, files Obsidian can't open (for example `.gd`) are hidden unless "Detect all file extensions" is on in Settings → Files and links.
+- **Mount:** press `+` in the panel, drag a folder from Finder onto the panel, or run `폴더 마운트…` from the command palette. A symlink is created at `Mounts/<folder name>`.
+- **Hidden from the file explorer:** by default `Mounts/` doesn't show in Obsidian's own file explorer (turn off "파일 탐색기에서 숨기기" in the plugin settings to show it). The symlinks still have to live inside the vault, because Obsidian only indexes and edits files there.
+- **Unmount:** right-click the mounted folder in the panel, run `마운트 해제…`, or use the plugin settings. Only the symlink is removed; the original folder stays.
+- Mounts are the symlinks in `Mounts/` themselves, so they survive restarts and nothing else is stored.
+- Refused: folders inside the vault, folders that contain the vault, and folders that overlap an existing mount.
+- Editing, renaming or deleting a file under `Mounts/` changes the original file.
+
+### Finder quick action (optional)
+
+1. Open Automator → New → Quick Action. Set "Workflow receives current" to **files or folders** in **Finder**.
+2. Add **Run Shell Script**, set "Pass input" to **as arguments**, and enter (with your repo path and hub vault name):
+   ```bash
+   OBSIDIAN_MOUNT_VAULT="ObsidianHub" "$HOME/dev/obsidian-plugins/folder-mount/finder/open-in-obsidian.sh" "$@"
+   ```
+3. Save it as `Obsidian에서 열기`. Right-click a folder in Finder → Quick Actions → `Obsidian에서 열기` mounts it and shows it in the panel. A `.md` file opens directly (Obsidian 1.14+).
 
 ## Notes
 

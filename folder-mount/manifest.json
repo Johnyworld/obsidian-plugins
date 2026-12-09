@@ -1,0 +1,9 @@
+{
+  "id": "folder-mount",
+  "name": "Folder Mount",
+  "version": "0.1.0",
+  "minAppVersion": "1.0.0",
+  "description": "Mount folders outside the vault (as symlinks) so you can browse and edit them without turning them into vaults.",
+  "author": "rotein",
+  "isDesktopOnly": true
+}

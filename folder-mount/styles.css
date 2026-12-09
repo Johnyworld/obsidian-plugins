@@ -1,0 +1,157 @@
+.folder-mount-drop {
+  border: 2px dashed var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+  transition: border-color 0.1s, background-color 0.1s;
+}
+
+.folder-mount-drop.is-over {
+  border-color: var(--interactive-accent);
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.folder-mount-input {
+  width: 100%;
+}
+
+/* 여백은 기본 파일 탐색기처럼 .nav-files-container 에만 둠 */
+.workspace-leaf-content[data-type="folder-mount-view"] .view-content {
+  padding: 0;
+}
+
+.folder-mount-empty {
+  padding: 16px 8px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.5;
+}
+
+.folder-mount-missing {
+  color: var(--text-faint);
+}
+
+.folder-mount-drag-over .view-content {
+  outline: 2px dashed var(--interactive-accent);
+  outline-offset: -6px;
+  background-color: var(--background-modifier-hover);
+}
+
+/* ── 패널 헤더: 왼쪽 제목 또는 "< 이름", 오른쪽 버튼 */
+.folder-mount-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
+}
+
+.folder-mount-title {
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  padding-inline-start: var(--size-4-2);
+}
+
+.folder-mount-back {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2-1);
+  min-width: 0;
+  padding: var(--size-2-2) var(--size-4-2) var(--size-2-2) var(--size-2-1);
+  border-radius: var(--radius-s);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  cursor: var(--cursor);
+}
+
+.folder-mount-back:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.folder-mount-back-icon {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.folder-mount-back-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.folder-mount-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--size-2-1);
+}
+
+/* ── 첫 화면 카드 */
+.folder-mount-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  overflow-y: auto;
+}
+
+.folder-mount-card {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-3);
+  padding: var(--size-4-3);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: transparent;
+  cursor: var(--cursor);
+}
+
+.folder-mount-card:hover {
+  background-color: var(--background-modifier-hover);
+  border-color: var(--background-modifier-border-hover);
+}
+
+.folder-mount-card.is-disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.folder-mount-card-icon {
+  display: flex;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.folder-mount-card-body {
+  min-width: 0;
+}
+
+.folder-mount-card-name {
+  font-weight: var(--font-semibold);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.folder-mount-card-path {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.workspace-leaf-content[data-type="folder-mount-view"] .view-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.folder-mount-view .nav-files-container {
+  flex: 1 1 auto;
+  overflow-y: auto;
+}

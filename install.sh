@@ -14,7 +14,7 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PLUGINS=(goal-meter habit-calendar inline-icon)
+PLUGINS=(goal-meter habit-calendar inline-icon folder-mount)
 FILES=(main.js manifest.json styles.css)
 
 # 끌어다 놓기·복사로 붙는 따옴표, 백슬래시 이스케이프, 앞뒤 공백, 끝 슬래시, ~ 정리

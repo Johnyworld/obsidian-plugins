@@ -31,10 +31,12 @@ const DEFAULT_SETTINGS = {
   currentMount: null, // 패널에서 들어가 있는 마운트 이름 (null 이면 카드 목록)
   expanded: {}, // { 마운트 이름: [펼친 폴더 경로…] }
   sortOrder: "alphabetical",
-  autoReveal: false, // 현재 파일 자동 표시
+  autoReveal: false, // 기본 파일 탐색기가 없을 때만 쓰는 '현재 파일 자동 표시' 값 (있으면 그쪽 값을 따름)
+  autoSwitchTab: true, // 연 파일에 맞춰 '마운트 폴더' ↔ 기본 '파일' 탭 전환
 };
 
 const VIEW_TYPE = "folder-mount-view";
+const EXTERNAL_PREFIX = "file:";
 const RIBBON_ICON = "folder-symlink";
 
 // 끌어다 놓기·복사로 붙는 따옴표, 백슬래시 이스케이프, 앞뒤 공백, 끝 슬래시, ~ 정리
@@ -70,6 +72,46 @@ function pathFromDroppedFile(file) {
     /* 무시하고 아래로 */
   }
   return file.path || "";
+}
+
+// OS 폴더 선택 창. 고른 절대 경로, 취소하면 null
+async function pickFolder() {
+  let remote = null;
+  try {
+    remote = require("electron").remote || null;
+  } catch (e) {
+    /* 아래에서 다시 시도 */
+  }
+  if (!remote) {
+    try {
+      remote = require("@electron/remote");
+    } catch (e) {
+      /* 없음 */
+    }
+  }
+  if (remote && remote.dialog) {
+    const r = await remote.dialog.showOpenDialog(remote.getCurrentWindow(), {
+      title: "마운트할 폴더 선택",
+      buttonLabel: "마운트",
+      properties: ["openDirectory"],
+    });
+    return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+  }
+  // 예비: 브라우저 폴더 선택 (안의 파일 경로로 폴더 경로를 거꾸로 구함. 빈 폴더는 못 고름)
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.webkitdirectory = true;
+    input.addEventListener("change", () => {
+      const f = input.files && input.files[0];
+      if (!f) return resolve(null);
+      const abs = pathFromDroppedFile(f);
+      const rel = f.webkitRelativePath || "";
+      if (!abs || !rel || !abs.endsWith(rel)) return resolve(null);
+      resolve(abs.slice(0, abs.length - rel.length) + rel.split("/")[0]);
+    });
+    input.click();
+  });
 }
 
 function hasExternalFiles(e) {
@@ -152,7 +194,170 @@ module.exports = class FolderMountPlugin extends Plugin {
       await this.mountAndReveal(params.path);
     });
 
+    // Finder 등 밖에서 연 파일이 마운트한 원본 폴더 안에 있으면, 낱개 파일 대신 마운트 경로로 엶
+    this.installOpenFileHook();
+    this.app.workspace.onLayoutReady(() => {
+      this.removeDuplicateViews();
+      this.registerEvent(this.app.workspace.on("layout-change", () => this.removeDuplicateViews()));
+      this.installOpenFileHook();
+      this.redirectExternalFile(this.app.workspace.getActiveFile()); // 파일로 앱이 켜진 경우
+    });
+
+    // 파일을 열 때마다 (탭 사이를 오갈 때 포함)
+    // - 밖에서 열린 낱개 파일이 마운트 안 파일이면 마운트 경로로 바꿔 열기 (앱이 꺼져 있다가 파일로 켜진 경우 등)
+    // - 마운트 안 파일이면 패널을 그 마운트로 옮기고 상위 폴더 펼치기
+    // - 사이드바 탭 전환: 마운트 안 파일 → '마운트 폴더', 그 밖의 볼트 파일 → 기본 '파일'
+    this.registerEvent(
+      this.app.workspace.on("file-open", (file) => {
+        if (this.redirectExternalFile(file)) return;
+        this.focusMountOf(file);
+        this.syncSidebarTab(file);
+      })
+    );
+
     this.addSettingTab(new FolderMountSettingTab(this));
+  }
+
+  // Obsidian 1.14+ 는 볼트 밖 파일을 'file:/절대/경로' 라는 가짜 경로로 엶
+  isExternal(file) {
+    return !!file && file.path.startsWith(EXTERNAL_PREFIX);
+  }
+
+  isInMount(file) {
+    return !!file && file.path.startsWith(this.mountRootVaultPath + "/");
+  }
+
+  // 파일이 들어 있는 마운트 이름 (마운트 안 파일이 아니면 null)
+  mountNameOf(file) {
+    if (!this.isInMount(file)) return null;
+    const rest = file.path.slice(this.mountRootVaultPath.length + 1);
+    const i = rest.indexOf("/");
+    return i > 0 ? rest.slice(0, i) : null;
+  }
+
+  // 밖의 절대 경로 → 마운트 안의 같은 파일 (원본 폴더 밖이거나 아직 인덱싱 전이면 null)
+  mountFileForPath(absPath) {
+    if (typeof absPath !== "string" || !path.isAbsolute(absPath)) return null;
+    const real = realpathOrNull(absPath) || absPath;
+    for (const m of this.listMounts()) {
+      if (m.broken) continue;
+      const mReal = realpathOrNull(m.target) || m.target;
+      if (real === mReal || !isSameOrInside(real, mReal)) continue;
+      const rel = path.relative(mReal, real).split(path.sep).join("/");
+      const f = this.app.vault.getAbstractFileByPath(normalizePath(`${m.vaultPath}/${rel}`));
+      if (f instanceof TFile) return f;
+    }
+    return null;
+  }
+
+  // Obsidian 이 밖에서 받은 파일을 여는 함수(window.OBS_OPEN_FILE)를 감쌈.
+  // 앱이 켜져 있을 때 Finder에서 연 파일은 여기로 들어와, 낱개 파일 대신 마운트 경로로 새 탭에서 열림
+  installOpenFileHook() {
+    const orig = window.OBS_OPEN_FILE;
+    if (typeof orig !== "function" || orig.folderMountHook) return;
+    const plugin = this;
+    const hook = function (absPath) {
+      // 마운트 안 파일은 마운트 경로로, 볼트 안 일반 파일도 (기본은 지금 탭을 바꾸지만) 새 탭으로.
+      // 그 밖의 볼트 밖 파일은 Obsidian 이 원래대로 새 탭에 낱개로 엶
+      const vault = plugin.app.vault;
+      const f =
+        plugin.mountFileForPath(absPath) ||
+        (typeof vault.resolveFilePath === "function" ? vault.resolveFilePath(absPath) : null);
+      if (f && plugin.app.viewRegistry.getTypeByExtension(f.extension)) {
+        plugin.app.workspace.getLeaf("tab").openFile(f, { active: true });
+        return;
+      }
+      return orig.apply(this, arguments);
+    };
+    hook.folderMountHook = true;
+    window.OBS_OPEN_FILE = hook;
+    this.register(() => {
+      if (window.OBS_OPEN_FILE === hook) window.OBS_OPEN_FILE = orig;
+    });
+  }
+
+  // 이미 낱개로 열린 밖의 파일이 마운트 안 파일이면, 그 탭에서 마운트 경로로 다시 엶
+  redirectExternalFile(file) {
+    if (!this.isExternal(file)) return false;
+    const f = this.mountFileForPath(file.path.slice(EXTERNAL_PREFIX.length));
+    if (!f) return false;
+    let leaf = null;
+    this.app.workspace.iterateAllLeaves((l) => {
+      if (!leaf && l.view && l.view.file === file) leaf = l;
+    });
+    (leaf || this.app.workspace.getLeaf("tab")).openFile(f, { active: true });
+    return true;
+  }
+
+  // ── '현재 파일 자동 표시': 기본 파일 탐색기와 같은 값을 함께 씀
+  // 기본 탐색기는 이 값을 플러그인 설정이 아니라 자기 화면 상태(view.autoRevealFile)에 두고 workspace 배치와 함께 저장함
+  get explorerLeaf() {
+    return this.app.workspace.getLeavesOfType("file-explorer")[0] || null;
+  }
+
+  getAutoReveal() {
+    const leaf = this.explorerLeaf;
+    if (!leaf) return !!this.settings.autoReveal; // 파일 탐색기 코어 플러그인이 꺼져 있으면 자체 값
+    const v = leaf.view;
+    if (v && typeof v.autoRevealFile === "boolean") return v.autoRevealFile;
+    const st = leaf.getViewState().state || {}; // 아직 안 열린(지연 로드된) 탐색기는 저장된 상태에서 읽음
+    return st.autoReveal === true;
+  }
+
+  async setAutoReveal(value) {
+    const leaf = this.explorerLeaf;
+    if (!leaf) {
+      this.settings.autoReveal = value;
+      await this.saveData(this.settings);
+    } else if (leaf.view && typeof leaf.view.setAutoReveal === "function") {
+      // 기본 탐색기 버튼을 누른 것과 같게: 값 바꾸고, 켜면 지금 파일 표시, 배치 저장
+      leaf.view.setAutoReveal(value);
+      if (value && typeof leaf.view.revealActiveFile === "function") leaf.view.revealActiveFile();
+      this.app.workspace.requestSaveLayout();
+    } else {
+      const vs = leaf.getViewState();
+      await leaf.setViewState(Object.assign({}, vs, { state: Object.assign({}, vs.state, { autoReveal: value }) }));
+    }
+    for (const l of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+      if (l.view instanceof MountView) l.view.updateAutoRevealButton();
+    }
+  }
+
+  // 마운트 안 파일을 열면: 패널이 그 마운트로 들어가고,
+  // '현재 파일 자동 표시'가 켜져 있으면 파일의 상위 폴더를 모두 펼침
+  // (패널이 아직 안 열렸어도 설정에 남겨 두어, 열리면 그 상태로 보임)
+  focusMountOf(file, reveal = this.getAutoReveal()) {
+    const name = this.mountNameOf(file);
+    if (!name) return;
+    const s = this.settings;
+    const mountPath = normalizePath(`${this.mountRootVaultPath}/${name}`);
+    const set = new Set(s.expanded[name] || []);
+    const before = set.size;
+    if (reveal) for (let p = file.parent; p && p.path.startsWith(mountPath + "/"); p = p.parent) set.add(p.path);
+    if (s.currentMount === name && set.size === before) return;
+    s.currentMount = name;
+    s.expanded[name] = Array.from(set);
+    this.saveData(s);
+  }
+
+  // 두 패널이 사이드바의 같은 탭 묶음에 있을 때만, 그리고 사이드바가 펼쳐져 있을 때만 전환
+  // (따로 떨어져 있으면 둘 다 보이니 바꿀 필요가 없고, 접힌 사이드바를 멋대로 열지 않음)
+  syncSidebarTab(file) {
+    if (!this.settings.autoSwitchTab || !(file instanceof TFile) || this.isExternal(file)) return;
+    const { workspace } = this.app;
+    const mountLeaf = workspace.getLeavesOfType(VIEW_TYPE)[0];
+    const explorerLeaf = workspace.getLeavesOfType("file-explorer")[0];
+    if (!mountLeaf || !explorerLeaf || mountLeaf.parent !== explorerLeaf.parent) return;
+
+    const target = this.isInMount(file) ? mountLeaf : explorerLeaf;
+    const root = target.getRoot();
+    if (root && root.collapsed) return;
+    if (target.parent && target.parent.children) {
+      // 이미 앞에 있는 탭이면 그대로
+      const tabs = target.parent;
+      if (tabs.children[tabs.currentTab] === target) return;
+    }
+    workspace.revealLeaf(target);
   }
 
   async loadSettings() {
@@ -182,6 +387,9 @@ module.exports = class FolderMountPlugin extends Plugin {
   // 왼쪽 사이드바에 전용 패널 열기 (이미 있으면 그걸 보여줌)
   async activateView() {
     const { workspace } = this.app;
+    // 앱이 켜지는 중(배치 복원 전)에 Finder 요청이 오면 기존 패널을 못 찾아 하나 더 만들게 됨 → 복원 뒤에 찾음
+    await new Promise((r) => workspace.onLayoutReady(r));
+    this.removeDuplicateViews();
     let leaf = workspace.getLeavesOfType(VIEW_TYPE)[0];
     if (!leaf) {
       leaf = workspace.getLeftLeaf(false);
@@ -189,6 +397,13 @@ module.exports = class FolderMountPlugin extends Plugin {
     }
     await workspace.revealLeaf(leaf);
     return leaf.view instanceof MountView ? leaf.view : null;
+  }
+
+  // 마운트 패널은 하나만. 플러그인을 다시 불러오는 동안 Obsidian 이 패널을 잠깐 빈 화면으로 바꿔 두는데,
+  // 그 틈에 열기 요청이 오면 패널이 하나 더 생길 수 있음 → 배치가 바뀔 때마다 첫 번째만 남기고 닫음
+  removeDuplicateViews() {
+    const leaves = this.app.workspace.getLeavesOfType(VIEW_TYPE);
+    for (const leaf of leaves.slice(1)) leaf.detach();
   }
 
   get vaultBase() {
@@ -418,6 +633,8 @@ class MountView extends ItemView {
       this.registerEvent(this.app.vault.on(ev, rerender));
     }
     this.registerEvent(this.app.workspace.on("file-open", (file) => this.onFileOpen(file)));
+    // 기본 탐색기에서 '현재 파일 자동 표시'를 바꾸면 배치가 저장되며 layout-change 가 옴 → 버튼 상태 맞춤
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.updateAutoRevealButton()));
 
     // Finder 에서 끌어다 놓기
     // - 첫 화면(카드 목록): 폴더를 마운트
@@ -468,6 +685,7 @@ class MountView extends ItemView {
     contentEl.addClass("folder-mount-view");
 
     const cur = this.current;
+    this.renderedMount = cur ? cur.mount.name : null;
     if (cur) this.renderInside(cur);
     else this.renderHome();
 
@@ -545,13 +763,12 @@ class MountView extends ItemView {
     this.headerButton(buttons, "square-pen", "새 노트", () => this.newNote(folder));
     this.headerButton(buttons, "folder-plus", "새 폴더", () => this.newFolder(folder));
     this.headerButton(buttons, "arrow-up-narrow-wide", "정렬 순서 바꾸기", (e) => this.showSortMenu(e));
-    const reveal = this.headerButton(buttons, "gallery-vertical", "현재 파일 자동 표시", async () => {
-      this.settings.autoReveal = !this.settings.autoReveal;
-      await this.plugin.saveData(this.settings);
-      if (this.settings.autoReveal) this.revealFile(this.app.workspace.getActiveFile());
-      this.render();
+    this.autoRevealButtonEl = this.headerButton(buttons, "gallery-vertical", "현재 파일 자동 표시", async () => {
+      const on = !this.plugin.getAutoReveal();
+      await this.plugin.setAutoReveal(on);
+      if (on) this.onFileOpen(this.app.workspace.getActiveFile(), true);
     });
-    if (this.settings.autoReveal) reveal.addClass("is-active");
+    this.updateAutoRevealButton();
 
     const anyOpen = this.expanded.size > 0;
     this.headerButton(
@@ -1028,18 +1245,22 @@ class MountView extends ItemView {
     return true;
   }
 
-  onFileOpen(file) {
-    if (this.settings.autoReveal && file) this.revealFile(file);
-    else this.markActive();
+  updateAutoRevealButton() {
+    if (this.autoRevealButtonEl) this.autoRevealButtonEl.toggleClass("is-active", this.plugin.getAutoReveal());
   }
 
-  // 현재 마운트 안의 파일이면 펼쳐서 보여줌. 다른 마운트로는 이동하지 않음
-  revealFile(file) {
-    if (!this.expandTo(file)) {
+  // 마운트 안 파일이면 plugin.focusMountOf 가 이미 그 마운트로 옮겨 둠 (자동 표시가 켜져 있으면 상위 폴더도 펼쳐 둠)
+  // → 다시 그리고, 자동 표시가 켜져 있으면 보이게 스크롤
+  // fromButton: 버튼으로 막 켠 경우라 지금 파일을 여기서 펼쳐야 함
+  onFileOpen(file, fromButton = false) {
+    if (!this.plugin.mountNameOf(file)) {
       this.markActive();
       return;
     }
+    if (fromButton) this.plugin.focusMountOf(file, true);
+    if (this.renderedMount !== this.settings.currentMount) this.selectedFolder = null;
     this.render();
+    if (!this.plugin.getAutoReveal()) return;
     const el = this.contentEl.querySelector(`.nav-file-title[data-path="${CSS.escape(file.path)}"]`);
     if (el) el.scrollIntoView({ block: "nearest" });
   }
@@ -1084,7 +1305,7 @@ class NameModal extends Modal {
   }
 }
 
-// ─────────────────────────────── 마운트 모달: 경로 입력 또는 Finder에서 끌어다 놓기
+// ─────────────────────────────── 마운트 모달: Finder에서 끌어다 놓기 또는 폴더 선택 창
 class MountModal extends Modal {
   constructor(plugin) {
     super(plugin.app);
@@ -1096,11 +1317,12 @@ class MountModal extends Modal {
     contentEl.addClass("folder-mount-modal");
     contentEl.createEl("h3", { text: "폴더 마운트" });
 
-    const drop = contentEl.createDiv({ cls: "folder-mount-drop", text: "Finder에서 폴더를 여기로 끌어다 놓으세요" });
-    const input = contentEl.createEl("input", {
-      type: "text",
-      cls: "folder-mount-input",
-      attr: { placeholder: "또는 경로 입력: ~/Documents/notes" },
+    const drop = contentEl.createDiv({ cls: "folder-mount-drop" });
+    drop.createDiv({ text: "Finder에서 폴더를 여기로 끌어다 놓거나" });
+    const pick = drop.createEl("button", { text: "폴더 선택", cls: "mod-cta folder-mount-pick" });
+    pick.addEventListener("click", async () => {
+      const p = await pickFolder();
+      if (p) submit(p);
     });
 
     const submit = async (p) => {
@@ -1121,13 +1343,7 @@ class MountModal extends Modal {
       if (file) submit(pathFromDroppedFile(file));
     });
 
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.isComposing) submit(input.value);
-    });
-
-    new Setting(contentEl).addButton((b) => b.setButtonText("마운트").setCta().onClick(() => submit(input.value)));
-
-    setTimeout(() => input.focus(), 0);
+    setTimeout(() => pick.focus(), 0);
   }
 
   onClose() {
@@ -1183,6 +1399,16 @@ class FolderMountSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.hideInExplorer).onChange(async (v) => {
           this.plugin.settings.hideInExplorer = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("파일에 맞춰 탭 전환")
+      .setDesc("마운트 안의 파일을 열면 '마운트 폴더' 탭으로, 그 밖의 볼트 파일을 열면 기본 '파일' 탭으로 바꿉니다. 두 패널이 같은 탭 묶음에 있을 때만 동작합니다.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.autoSwitchTab).onChange(async (v) => {
+          this.plugin.settings.autoSwitchTab = v;
           await this.plugin.saveSettings();
         })
       );

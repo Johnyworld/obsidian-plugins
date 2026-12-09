@@ -14,6 +14,10 @@
   color: var(--text-normal);
 }
 
+.folder-mount-pick {
+  margin-top: 12px;
+}
+
 .folder-mount-input {
   width: 100%;
 }
@@ -46,7 +50,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--size-4-2);
-  padding: var(--size-4-2) var(--size-4-2) var(--size-4-1);
+  padding: var(--size-4-2); /* 기본 탐색기 .nav-header 와 같게 (첫 항목 위치가 맞도록) */
 }
 
 .folder-mount-title {
@@ -61,7 +65,8 @@
   align-items: center;
   gap: var(--size-2-1);
   min-width: 0;
-  padding: var(--size-2-2) var(--size-4-2) var(--size-2-2) var(--size-2-1);
+  /* 위아래 여백을 줄여 아이콘 버튼(26px)보다 높아지지 않게: 헤더 높이가 기본 탐색기와 같아짐 */
+  padding: var(--size-2-1) var(--size-4-2) var(--size-2-1) var(--size-2-1);
   border-radius: var(--radius-s);
   color: var(--text-muted);
   font-size: var(--font-ui-small);
@@ -154,4 +159,10 @@
 .folder-mount-view .nav-files-container {
   flex: 1 1 auto;
   overflow-y: auto;
+}
+
+/* 켜진 버튼 색: 기본 파일 탐색기(.nav-buttons-container 안)와 같게. 이 규칙이 없으면 강조색(파란색)이 됨 */
+.folder-mount-buttons .nav-action-button.is-active {
+  color: var(--icon-color-focused);
+  background-color: var(--background-modifier-hover);
 }

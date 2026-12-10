@@ -105,6 +105,7 @@ class CsvView extends TextFileView {
     this.editCell = null;
     this.editOriginal = "";
     this.dragging = null;
+    this.colDrag = null; // 머리글을 끌어 열 옮기기
     this.undoStack = [];
     this.redoStack = [];
     this.buildDom();
@@ -158,7 +159,7 @@ class CsvView extends TextFileView {
     this.registerDomEvent(this.scrollEl, "dblclick", (e) => this.onDblClick(e));
     this.registerDomEvent(this.scrollEl, "contextmenu", (e) => this.onContextMenu(e));
     this.registerDomEvent(doc, "mousemove", (e) => this.onMouseMove(e));
-    this.registerDomEvent(doc, "mouseup", () => (this.dragging = null));
+    this.registerDomEvent(doc, "mouseup", (e) => this.onMouseUp(e));
     this.registerDomEvent(this.addRowEl, "click", () => this.appendRow());
 
     const input = this.inputEl;
@@ -403,7 +404,14 @@ class CsvView extends TextFileView {
     this.placeOverlays();
     if (scroll) {
       const el = this.cellEls[this.focusCell.r] && this.cellEls[this.focusCell.r][this.focusCell.c];
-      if (el) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      if (el && this.headerMode && this.focusCell.r === 0) {
+        // 머리글은 위에 고정돼 늘 보이는데, scrollIntoView 는 scroll-padding-top 때문에
+        // 가려졌다고 보고 한 칸씩 위로 스크롤함. 그래서 가로로만 맞춤
+        const s = this.scrollEl.getBoundingClientRect();
+        const b = el.getBoundingClientRect();
+        if (b.left < s.left) this.scrollEl.scrollLeft -= s.left - b.left;
+        else if (b.right > s.left + this.scrollEl.clientWidth) this.scrollEl.scrollLeft += b.right - s.left - this.scrollEl.clientWidth;
+      } else if (el) el.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
 
@@ -521,6 +529,16 @@ class CsvView extends TextFileView {
   onKeyDown(e) {
     if (e.isComposing || e.keyCode === 229) return;
     const k = e.key;
+    if (this.colDrag) {
+      if (k === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        const started = this.colDrag.started;
+        this.endColDrag();
+        if (started) this.render();
+      }
+      return;
+    }
     if (this.editing) {
       if (k === "Enter" && e.altKey) {
         e.preventDefault();
@@ -585,9 +603,28 @@ class CsvView extends TextFileView {
     e.preventDefault();
     this.commitEdit();
     const extend = e.shiftKey && e.button === 0;
+    const g = this.range();
+    const whole = g.r1 <= this.firstDataRow() && g.r2 === this.numRows() - 1;
+
+    // 머리글을 누르고 끌면 열 옮기기. 이미 고른 여러 열 안을 누르면 그 열들을 함께 옮김
+    const headCol = hit.col != null ? hit.col : this.headerMode && hit.r === 0 ? hit.c : null;
+    if (headCol != null && e.button === 0 && !e.shiftKey) {
+      const inBlock = whole && g.c1 !== g.c2 && headCol >= g.c1 && headCol <= g.c2;
+      const reselect = () => (hit.col != null ? this.selectCols(headCol, false) : this.select(0, headCol, false));
+      if (!inBlock) reselect();
+      this.colDrag = {
+        x: e.clientX,
+        y: e.clientY,
+        c1: inBlock ? g.c1 : headCol,
+        c2: inBlock ? g.c2 : headCol,
+        started: false,
+        onClick: inBlock ? reselect : null,
+      };
+      this.focusInput();
+      return;
+    }
+
     if (hit.col != null) {
-      const g = this.range();
-      const whole = g.r1 <= this.firstDataRow() && g.r2 === this.numRows() - 1;
       if (!(e.button === 2 && whole && hit.col >= g.c1 && hit.col <= g.c2)) this.selectCols(hit.col, extend);
       if (e.button === 0) this.dragging = "col";
     } else {
@@ -597,7 +634,164 @@ class CsvView extends TextFileView {
     this.focusInput();
   }
 
+  onMouseUp() {
+    this.dragging = null;
+    const d = this.colDrag;
+    if (!d) return;
+    if (!d.started) {
+      this.colDrag = null;
+      if (d.onClick) d.onClick();
+      return;
+    }
+    const at = d.at;
+    this.endColDrag();
+    // at 은 옮길 열을 뺀 나머지 사이에서의 자리라, moveCols 가 받는 원래 기준 열 사이 번호로 바꿈
+    if (at !== d.c1) this.moveCols(d.c1, d.c2, at < d.c1 ? at : at + (d.c2 - d.c1 + 1));
+    else this.render();
+    this.focusInput();
+  }
+
+  // ── 열 끌어 옮기기
+  // 끄는 동안엔 데이터는 그대로 두고 칸(DOM)만 옮겨 보여 주고, 놓을 때 데이터를 옮김
+
+  headEl(c) {
+    return this.headerMode ? this.cellEls[0] && this.cellEls[0][c] : this.colHeadEls[c];
+  }
+
+  startColDrag(e) {
+    const d = this.colDrag;
+    d.started = true;
+    d.at = d.c1;
+    d.rest = [];
+    for (let c = 0; c < this.nCols; c++) if (c < d.c1 || c > d.c2) d.rest.push(c);
+    // 열마다 그 열의 칸들(머리글 포함)과, 끌기 시작할 때의 자리·폭
+    d.colCells = [];
+    d.left = [];
+    d.width = [];
+    d.shift = [];
+    for (let c = 0; c < this.nCols; c++) {
+      const h = this.headEl(c);
+      d.left.push(h ? h.offsetLeft : 0);
+      d.width.push(h ? h.offsetWidth : 0);
+      d.shift.push(0);
+      const cells = [];
+      if (this.colHeadEls[c]) cells.push(this.colHeadEls[c]);
+      for (const row of this.cellEls) if (row && row[c]) cells.push(row[c]);
+      d.colCells.push(cells);
+    }
+    d.blockW = 0;
+    for (let c = d.c1; c <= d.c2; c++) d.blockW += d.width[c];
+    for (let c = d.c1; c <= d.c2; c++) for (const el of d.colCells[c]) el.addClass("is-col-dragging");
+    this.contentEl.addClass("is-col-dragging");
+
+    // 고스트: 끄는 열의 머리글을 그대로 본뜬 띠
+    const first = this.headEl(d.c1).getBoundingClientRect();
+    d.grabX = d.x - first.left;
+    const ghost = (d.ghost = this.contentEl.ownerDocument.body.createDiv("csv-editor-col-ghost"));
+    for (let c = d.c1; c <= d.c2; c++) {
+      ghost.createDiv({ cls: "csv-editor-col-ghost-cell", text: this.headEl(c).textContent }).style.width = d.width[c] + "px";
+    }
+    ghost.style.top = first.top + "px";
+    ghost.style.height = first.height + "px";
+    d.ghostW = ghost.offsetWidth;
+    d.lastX = d.x;
+    d.dir = e.clientX >= d.x ? 1 : -1;
+  }
+
+  // 고스트의 앞쪽 끝(오른쪽으로 끌면 오른쪽 끝)이 지난 나머지 열 가운데의 개수 = 들어갈 자리.
+  // 열의 자리는 지금 비켜나 있는 목표 자리로 셈 (움직이는 중간 자리가 아님)
+  colAtX(clientX) {
+    const d = this.colDrag;
+    if (clientX !== d.lastX) d.dir = clientX > d.lastX ? 1 : -1;
+    d.lastX = clientX;
+    const left = clientX - d.grabX - this.wrapEl.getBoundingClientRect().left;
+    const x = d.dir > 0 ? left + d.ghostW : left;
+    let at = 0;
+    for (const c of d.rest) if (d.left[c] + d.shift[c] + d.width[c] / 2 < x) at++;
+    return at;
+  }
+
+  // 칸을 옮기지 않고 transform 으로 비켜 보이게만 함. 끼어든 자리 사이의 열은 끄는 열 폭만큼,
+  // 끄는 열(빈 칸)은 지나친 열 폭만큼 밀림. CSS transition 이 지금 위치에서 새 목표로 이어 주므로
+  // 빠르게 끌어도 열이 처음부터 다시 움직이거나 엉키지 않음
+  placeColDrag(at) {
+    const d = this.colDrag;
+    if (at === d.at) return;
+    d.at = at;
+    const next = d.shift.slice();
+    let passed = 0;
+    d.rest.forEach((c, i) => {
+      // i: 나머지 열 사이의 순서. 끄는 열 앞(c < c1)은 i === c, 뒤는 i === c - n
+      let s = 0;
+      if (c < d.c1 && i >= at) {
+        s = d.blockW;
+        passed -= d.width[c];
+      } else if (c > d.c2 && i < at) {
+        s = -d.blockW;
+        passed += d.width[c];
+      }
+      next[c] = s;
+    });
+    for (let c = d.c1; c <= d.c2; c++) next[c] = passed;
+    for (let c = 0; c < this.nCols; c++) {
+      if (next[c] === d.shift[c]) continue;
+      d.shift[c] = next[c];
+      const t = next[c] ? `translateX(${next[c]}px)` : "";
+      for (const el of d.colCells[c]) el.style.transform = t;
+    }
+  }
+
+  updateColDrag(e) {
+    const d = this.colDrag;
+    if (!d.started) {
+      if (Math.abs(e.clientX - d.x) < 4 && Math.abs(e.clientY - d.y) < 4) return;
+      this.startColDrag(e);
+    }
+    d.ghost.style.left = e.clientX - d.grabX + "px";
+
+    // 가장자리에 가까우면 옆으로 스크롤
+    const s = this.scrollEl.getBoundingClientRect();
+    const edge = 40;
+    if (e.clientX < s.left + edge) this.scrollEl.scrollLeft -= 20;
+    else if (e.clientX > s.right - edge) this.scrollEl.scrollLeft += 20;
+
+    this.placeColDrag(this.colAtX(e.clientX));
+  }
+
+  // 끝내기만 함. 화면을 원래대로 돌리거나 옮긴 결과를 그리는 건 부르는 쪽에서 render 로
+  endColDrag() {
+    const d = this.colDrag;
+    if (!d) return;
+    if (d.ghost) d.ghost.remove();
+    this.contentEl.removeClass("is-col-dragging");
+    this.colDrag = null;
+  }
+
+  // c1~c2 열을 gap 자리(옮기기 전 기준 열 사이 번호)로 옮김
+  moveCols(c1, c2, gap) {
+    this.commitEdit();
+    this.pushHistory();
+    const n = c2 - c1 + 1;
+    const at = gap > c2 ? gap - n : gap;
+    for (const row of this.rows) {
+      const len = row.length;
+      while (row.length < Math.max(c2 + 1, gap)) row.push("");
+      row.splice(at, 0, ...row.splice(c1, n));
+      // 원래 없던 끝쪽 빈 칸은 다시 덜어내서 저장 모양을 바꾸지 않음
+      while (row.length > len && row[row.length - 1] === "") row.pop();
+    }
+    const last = this.numRows() - 1;
+    this.anchor = { r: Math.min(this.firstDataRow(), last), c: at };
+    this.focusCell = { r: last, c: at + n - 1 };
+    this.render(); // 놓은 자리는 이미 보이므로 스크롤하지 않음
+    this.save();
+  }
+
   onMouseMove(e) {
+    if (this.colDrag) {
+      this.updateColDrag(e);
+      return;
+    }
     if (!this.dragging) return;
     const hit = this.hitTest(e.target);
     if (!hit) return;

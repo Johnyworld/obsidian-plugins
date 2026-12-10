@@ -73,7 +73,11 @@
 
 .csv-editor-table thead th.csv-editor-cell:hover,
 .csv-editor-table thead th.csv-editor-colhead:hover {
-  background-color: var(--bases-table-header-background-hover, var(--background-modifier-hover));
+  /* hover 색은 반투명이라, 불투명한 머리글 배경 위에 덧칠해서 아래로 스크롤된 행이 비치지 않게 함 */
+  background-image: linear-gradient(
+    var(--bases-table-header-background-hover, var(--background-modifier-hover)),
+    var(--bases-table-header-background-hover, var(--background-modifier-hover))
+  );
 }
 
 /* 행 */
@@ -205,4 +209,81 @@
 .csv-editor-source:focus,
 .csv-editor-source:focus-visible {
   box-shadow: none;
+}
+
+/* 머리글을 끌어 열 옮기기 */
+.csv-editor-table thead th.csv-editor-cell,
+.csv-editor-table thead th.csv-editor-colhead {
+  cursor: grab;
+}
+
+.csv-editor.is-col-dragging,
+.csv-editor.is-col-dragging * {
+  cursor: grabbing !important;
+}
+
+/* 끄는 열은 제자리에 흐린 빈 칸으로 남고, 고스트가 마우스를 따라감.
+   칸 자체를 반투명하게 하면 고정된 머리글이 비치므로 글자만 감추고 색을 덧칠 */
+.csv-editor-table .is-col-dragging > .csv-editor-text {
+  visibility: hidden;
+}
+
+.csv-editor-table .csv-editor-cell.is-col-dragging,
+.csv-editor-table .csv-editor-colhead.is-col-dragging {
+  background-image: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover));
+}
+
+.csv-editor-col-ghost {
+  position: fixed;
+  z-index: var(--layer-dragged-item, 1000);
+  display: flex;
+  pointer-events: none;
+  border-radius: var(--radius-s);
+  background-color: var(--background-primary);
+  box-shadow: var(--shadow-s), 0 0 0 1px var(--interactive-accent);
+  opacity: 0.9;
+  font-size: var(--bases-table-font-size, var(--font-smaller));
+  color: var(--bases-table-header-color, var(--text-muted));
+  cursor: grabbing;
+}
+
+.csv-editor-col-ghost-cell {
+  box-sizing: border-box;
+  padding: 0 var(--size-4-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: var(--bases-table-row-height, 30px);
+}
+
+.csv-editor-col-ghost-cell + .csv-editor-col-ghost-cell {
+  border-inline-start: 1px solid var(--table-border-color);
+}
+
+/* 열이 미끄러지는 동안 폭이 다른 칸끼리 겹치거나 틈이 생김.
+   가로줄과 머리글 바탕을 줄(tr)에도 그려서 틈으로 끊겨 보이지 않게 함 */
+.csv-editor.is-col-dragging .csv-editor-table tr {
+  --csv-editor-line: var(--table-border-color);
+  background-image: linear-gradient(var(--csv-editor-line), var(--csv-editor-line));
+  background-size: 100% var(--bases-table-row-border-width, 1px);
+  background-position: bottom;
+  background-repeat: no-repeat;
+}
+
+.csv-editor.is-col-dragging .csv-editor-table thead tr {
+  --csv-editor-line: var(--bases-table-border-color, var(--table-border-color));
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background-color: var(--bases-table-header-background, var(--background-primary));
+  background-image:
+    linear-gradient(var(--csv-editor-line), var(--csv-editor-line)),
+    linear-gradient(var(--csv-editor-line), var(--csv-editor-line));
+  background-position: top, bottom;
+}
+
+/* 끄는 동안 비켜나는 열이 지금 위치에서 새 자리로 이어서 미끄러지게 */
+.csv-editor.is-col-dragging .csv-editor-cell,
+.csv-editor.is-col-dragging .csv-editor-colhead {
+  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
 }

@@ -211,12 +211,7 @@
   box-shadow: none;
 }
 
-/* 머리글을 끌어 열 옮기기 */
-.csv-editor-table thead th.csv-editor-cell,
-.csv-editor-table thead th.csv-editor-colhead {
-  cursor: grab;
-}
-
+/* 머리글 커서는 다른 칸과 같은 기본 커서. 끄는 동안에만 grabbing */
 .csv-editor.is-col-dragging,
 .csv-editor.is-col-dragging * {
   cursor: grabbing !important;
@@ -287,4 +282,38 @@
 .csv-editor.is-col-dragging .csv-editor-cell,
 .csv-editor.is-col-dragging .csv-editor-colhead {
   transition: transform 100ms ease-out;
+}
+
+/* 보기 정렬 표시: 정렬한 열 머리글 칸의 오른쪽 끝에 화살표.
+   머리글 칸은 sticky 라 그 안에서 absolute 로 붙이고, 글자와 겹치지 않게 오른쪽 여백을 늘림 */
+.csv-editor-table thead th.is-sorted {
+  padding-inline-end: calc(var(--size-4-2) + var(--icon-xs) + var(--size-2-2));
+}
+
+.csv-editor-sort-icon {
+  --icon-size: var(--icon-xs);
+  --icon-stroke: var(--icon-xs-stroke-width);
+  position: absolute;
+  top: 50%;
+  inset-inline-end: var(--size-4-2);
+  transform: translateY(-50%);
+  display: flex;
+  pointer-events: none;
+  color: var(--interactive-accent);
+}
+
+/* 오른쪽 위 "이 정렬 순서로 파일에 저장": 배경 없이 회색 글자만 (ghost) */
+.csv-editor-save-order {
+  margin-inline-end: var(--size-2-2);
+  padding: var(--size-2-1) var(--size-2-3);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: var(--cursor);
+}
+
+.csv-editor-save-order:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
 }

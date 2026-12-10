@@ -106,6 +106,11 @@ class CsvView extends TextFileView {
     this.editOriginal = "";
     this.dragging = null;
     this.colDrag = null; // 머리글을 끌어 열 옮기기
+    // 보기 정렬: 파일의 행 순서는 그대로 두고 보이는 순서만 바꿈.
+    // view[보이는 행] = 파일의 행. null 이면 파일 순서 그대로
+    this.sort = null; // { col, dir: 1 | -1 }
+    this.view = null;
+    this.sortTimer = null;
     this.undoStack = [];
     this.redoStack = [];
     this.buildDom();
@@ -127,6 +132,23 @@ class CsvView extends TextFileView {
     super.onload();
     this.sourceAction = this.addAction("file-code-2", "원본 텍스트로 편집", () => this.toggleSource());
     this.headerAction = this.addAction("heading", "첫 행을 머리글로", () => this.toggleHeader());
+    // 보이는 순서가 파일과 다를 때(정렬 중)만 보이는 글자 버튼. 다른 버튼들 왼쪽에 둠
+    if (this.actionsEl) {
+      // <button> 은 Obsidian 기본 버튼 배경·그림자가 덮어써서, 글자만 있는 div 로 만듦
+      this.saveOrderEl = this.actionsEl.createDiv({
+        cls: "csv-editor-save-order",
+        text: "이 정렬 순서로 파일에 저장",
+        attr: { role: "button", tabindex: "0", "aria-label": "지금 보이는 행 순서대로 파일에 저장" },
+      });
+      this.actionsEl.prepend(this.saveOrderEl);
+      this.registerDomEvent(this.saveOrderEl, "click", () => this.applySortToFile());
+      this.registerDomEvent(this.saveOrderEl, "keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          this.applySortToFile();
+        }
+      });
+    }
     this.updateActions();
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
@@ -193,6 +215,11 @@ class CsvView extends TextFileView {
       setIcon(this.sourceAction, this.sourceMode ? "table" : "file-code-2");
       this.sourceAction.setAttr("aria-label", this.sourceMode ? "표로 보기" : "원본 텍스트로 편집");
     }
+    this.updateSaveOrder();
+  }
+
+  updateSaveOrder() {
+    if (this.saveOrderEl) this.saveOrderEl.toggle(!this.sourceMode && this.viewReordered());
   }
 
   // ── 파일 읽기·쓰기
@@ -219,18 +246,22 @@ class CsvView extends TextFileView {
     if (clear) {
       this.undoStack = [];
       this.redoStack = [];
+      this.sort = null;
       this.anchor = { r: 0, c: 0 };
       this.focusCell = { r: 0, c: 0 };
       if (this.file) this.headerMode = this.plugin.getHeader(this.file.path);
       this.updateActions();
     }
     this.loadText(data);
+    this.buildView(); // 밖에서 파일이 바뀌어도 정렬은 유지
     if (this.sourceMode) this.sourceEl.value = this.serialize();
     this.render();
   }
 
   clear() {
     this.rows = [];
+    this.sort = null;
+    this.view = null;
     this.undoStack = [];
     this.redoStack = [];
   }
@@ -256,16 +287,54 @@ class CsvView extends TextFileView {
     return n;
   }
 
+  // 화면의 행 번호 → 파일의 행 번호. 선택·편집·복사는 모두 화면 번호로 다룸
+  dataRow(r) {
+    return this.view && r < this.view.length ? this.view[r] : r;
+  }
+
+  // 정렬 기준대로 보기 순서를 새로 만듦. 빈 칸은 방향과 상관없이 늘 끝으로
+  buildView() {
+    const start = this.firstDataRow();
+    if (!this.sort || this.rows.length - start < 2) {
+      this.view = null;
+      return;
+    }
+    const { col, dir } = this.sort;
+    const body = [];
+    for (let i = start; i < this.rows.length; i++) body.push(i);
+    body.sort((a, b) => {
+      const x = this.rows[a][col] || "", y = this.rows[b][col] || "";
+      if (!x || !y) return x ? -1 : y ? 1 : 0;
+      return dir * collator.compare(x, y) || a - b;
+    });
+    this.view = [];
+    for (let i = 0; i < start; i++) this.view.push(i);
+    this.view.push(...body);
+  }
+
+  // 붙여넣기 등으로 파일 끝에 행이 늘면 보기 끝에도 이어 붙임
+  syncView() {
+    if (!this.view) return;
+    for (let i = this.view.length; i < this.rows.length; i++) this.view.push(i);
+  }
+
+  // 보이는 순서가 파일 순서와 다른지
+  viewReordered() {
+    return !!this.view && this.view.some((d, i) => d !== i);
+  }
+
   getCell(r, c) {
-    const row = this.rows[r];
+    const row = this.rows[this.dataRow(r)];
     return row && row[c] != null ? row[c] : "";
   }
 
   // 빈 값은 줄 끝을 늘리지 않아서, 열 개수가 들쭉날쭉한 파일도 그대로 저장됨
   setCell(r, c, v) {
+    r = this.dataRow(r);
     if (r >= this.rows.length) {
       if (v === "") return;
       while (this.rows.length <= r) this.rows.push([]);
+      this.syncView();
     }
     const row = this.rows[r];
     if (c >= row.length) {
@@ -283,6 +352,7 @@ class CsvView extends TextFileView {
 
   render() {
     if (this.sourceMode) return;
+    this.syncView();
     const nR = this.numRows();
     const nC = (this.nCols = this.computeCols());
     const table = this.tableEl;
@@ -304,6 +374,12 @@ class CsvView extends TextFileView {
         this.colHeadEls[c] = th;
       }
     }
+    // 정렬한 열 머리글에 방향 표시
+    if (this.sort && this.sort.col < nC) {
+      const h = this.headEl(this.sort.col);
+      h.addClass("is-sorted");
+      setIcon(h.createSpan({ cls: "csv-editor-sort-icon" }), this.sort.dir > 0 ? "arrow-up" : "arrow-down");
+    }
     const addCol = headTr.createEl("th", { cls: "csv-editor-filler" });
     const addColBtn = addCol.createDiv({ cls: "csv-editor-add-col clickable-icon", attr: { "aria-label": "열 추가" } });
     setIcon(addColBtn, "plus");
@@ -319,6 +395,7 @@ class CsvView extends TextFileView {
 
     this.clampSelection();
     this.updateSelection(false);
+    this.updateSaveOrder();
   }
 
   makeCell(tr, tag, r, c) {
@@ -602,20 +679,26 @@ class CsvView extends TextFileView {
     const g = this.range();
     const whole = g.r1 <= this.firstDataRow() && g.r2 === this.numRows() - 1;
 
-    // 머리글을 누르고 끌면 열 옮기기. 이미 고른 여러 열 안을 누르면 그 열들을 함께 옮김
+    // 머리글: 클릭은 정렬, 끌면 열 옮기기, Shift+클릭·우클릭은 열 선택, 더블클릭은 이름 바꾸기.
+    // 이미 고른 여러 열 안을 누르고 끌면 그 열들을 함께 옮김
     const headCol = hit.col != null ? hit.col : this.headerMode && hit.r === 0 ? hit.c : null;
+    this.menuHeadCol = e.button === 2 ? headCol : null;
     if (headCol != null && e.button === 0 && !e.shiftKey) {
       const inBlock = whole && g.c1 !== g.c2 && headCol >= g.c1 && headCol <= g.c2;
-      const reselect = () => (hit.col != null ? this.selectCols(headCol, false) : this.select(0, headCol, false));
-      if (!inBlock) reselect();
       this.colDrag = {
         x: e.clientX,
         y: e.clientY,
         c1: inBlock ? g.c1 : headCol,
         c2: inBlock ? g.c2 : headCol,
         started: false,
-        onClick: inBlock ? reselect : null,
+        onClick: () => this.headerClicked(headCol),
       };
+      this.focusInput();
+      return;
+    }
+    if (headCol != null) {
+      if (!(e.button === 2 && whole && headCol >= g.c1 && headCol <= g.c2)) this.selectCols(headCol, extend);
+      if (e.button === 0) this.dragging = "col";
       this.focusInput();
       return;
     }
@@ -630,13 +713,14 @@ class CsvView extends TextFileView {
     this.focusInput();
   }
 
-  onMouseUp() {
+  onMouseUp(e) {
     this.dragging = null;
     const d = this.colDrag;
     if (!d) return;
     if (!d.started) {
       this.colDrag = null;
-      if (d.onClick) d.onClick();
+      // 더블클릭의 두 번째 클릭은 정렬로 치지 않음
+      if (d.onClick && !(e && e.detail >= 2)) d.onClick();
       return;
     }
     const at = d.at;
@@ -781,6 +865,12 @@ class CsvView extends TextFileView {
       // 원래 없던 끝쪽 빈 칸은 다시 덜어내서 저장 모양을 바꾸지 않음
       while (row.length > len && row[row.length - 1] === "") row.pop();
     }
+    if (this.sort) {
+      const order = [];
+      for (let c = 0; c < Math.max(this.nCols, gap); c++) order.push(c);
+      order.splice(at, 0, ...order.splice(c1, n));
+      this.sort.col = order.indexOf(this.sort.col);
+    }
     const last = this.numRows() - 1;
     this.anchor = { r: Math.min(this.firstDataRow(), last), c: at };
     this.focusCell = { r: last, c: at + n - 1 };
@@ -798,12 +888,14 @@ class CsvView extends TextFileView {
     if (!hit) return;
     if (this.dragging === "cell" && hit.r != null) {
       if (hit.r !== this.focusCell.r || hit.c !== this.focusCell.c) this.select(hit.r, hit.c, true);
-    } else if (this.dragging === "col" && hit.col != null && hit.col !== this.focusCell.c) {
-      this.selectCols(hit.col, true);
+    } else if (this.dragging === "col") {
+      const c = hit.col != null ? hit.col : this.headerMode && hit.r === 0 ? hit.c : null;
+      if (c != null && c !== this.focusCell.c) this.selectCols(c, true);
     }
   }
 
   onDblClick(e) {
+    window.clearTimeout(this.sortTimer);
     const hit = this.hitTest(e.target);
     if (hit && hit.r != null) {
       this.select(hit.r, hit.c, false);
@@ -829,10 +921,20 @@ class CsvView extends TextFileView {
     }
     add("왼쪽에 열 삽입", "arrow-left-to-line", () => this.insertCols(g.c1, nc));
     add("오른쪽에 열 삽입", "arrow-right-to-line", () => this.insertCols(g.c2 + 1, nc));
+    const hc = this.menuHeadCol;
+    if (hc != null && this.headerMode) {
+      add("이름 바꾸기", "pencil", () => {
+        this.select(0, hc, false);
+        this.startEdit(true);
+      });
+    }
     menu.addSeparator();
-    const ascTitle = this.headerMode ? `'${this.getCell(0, this.anchor.c) || colName(this.anchor.c)}' 오름차순 정렬` : "오름차순 정렬";
-    add(ascTitle, "arrow-up-narrow-wide", () => this.sortBy(this.anchor.c, 1));
-    add(ascTitle.replace("오름차순", "내림차순"), "arrow-down-wide-narrow", () => this.sortBy(this.anchor.c, -1));
+    const sc = hc != null ? hc : this.anchor.c;
+    const name = this.headerMode ? `'${this.getCell(0, sc) || colName(sc)}' ` : "";
+    add(`${name}오름차순 정렬`, "arrow-up-narrow-wide", () => this.setSort(sc, 1));
+    add(`${name}내림차순 정렬`, "arrow-down-wide-narrow", () => this.setSort(sc, -1));
+    if (this.sort) add("정렬 해제", "x", () => this.setSort(null));
+    if (this.viewReordered()) add("이 정렬 순서로 파일에 저장", "save", () => this.applySortToFile());
     menu.addSeparator();
     add("복사", "copy", () => navigator.clipboard.writeText(this.rangeText()));
     add("내용 지우기", "eraser", () => this.clearRange());
@@ -902,9 +1004,16 @@ class CsvView extends TextFileView {
 
   insertRows(at, n) {
     this.pushHistory();
-    while (this.rows.length < at) this.rows.push(new Array(this.nCols).fill(""));
     const fresh = Array.from({ length: n }, () => new Array(this.nCols).fill(""));
-    this.rows.splice(at, 0, ...fresh);
+    if (this.view) {
+      // 정렬 중엔 파일 끝에 붙이고, 보기에서만 그 자리에 끼워 넣음
+      const first = this.rows.length;
+      this.rows.push(...fresh);
+      this.view.splice(at, 0, ...fresh.map((_, i) => first + i));
+    } else {
+      while (this.rows.length < at) this.rows.push(new Array(this.nCols).fill(""));
+      this.rows.splice(at, 0, ...fresh);
+    }
     this.anchor = { r: at, c: this.anchor.c };
     this.focusCell = { r: at + n - 1, c: this.anchor.c };
     this.render();
@@ -921,7 +1030,17 @@ class CsvView extends TextFileView {
 
   deleteRows(r1, r2) {
     this.pushHistory();
-    this.rows.splice(r1, r2 - r1 + 1);
+    if (this.view) {
+      const gone = new Set(this.view.slice(r1, r2 + 1));
+      const map = [];
+      let k = 0;
+      this.rows = this.rows.filter((row, i) => {
+        if (gone.has(i)) return false;
+        map[i] = k++;
+        return true;
+      });
+      this.view = this.view.filter((i) => !gone.has(i)).map((i) => map[i]);
+    } else this.rows.splice(r1, r2 - r1 + 1);
     this.focusCell = { ...this.anchor };
     this.render();
     this.requestSave();
@@ -935,6 +1054,7 @@ class CsvView extends TextFileView {
       while (row.length < at) row.push("");
       row.splice(at, 0, ...new Array(n).fill(""));
     }
+    if (this.sort && this.sort.col >= at) this.sort.col += n;
     this.anchor = { r: this.anchor.r, c: at };
     this.focusCell = { r: this.anchor.r, c: at + n - 1 };
     this.render();
@@ -946,22 +1066,49 @@ class CsvView extends TextFileView {
   deleteCols(c1, c2) {
     this.pushHistory();
     for (const row of this.rows) if (c1 < row.length) row.splice(c1, c2 - c1 + 1);
+    if (this.sort) {
+      if (this.sort.col > c2) this.sort.col -= c2 - c1 + 1;
+      else if (this.sort.col >= c1) {
+        this.sort = null; // 정렬한 열이 지워지면 파일 순서로
+        this.view = null;
+      }
+    }
     this.focusCell = { ...this.anchor };
     this.render();
     this.requestSave();
   }
 
-  sortBy(c, dir) {
-    const start = this.firstDataRow();
-    const body = this.rows.slice(start);
-    if (body.length < 2) return;
+  // ── 보기 정렬 (파일은 그대로)
+
+  // 머리글 클릭: 오름차순 → 내림차순 → 해제. 머리글 모드에선 더블클릭(이름 바꾸기)과 구분하려고 잠깐 기다림
+  headerClicked(c) {
+    window.clearTimeout(this.sortTimer);
+    const toggle = () => {
+      const s = this.sort;
+      if (!s || s.col !== c) this.setSort(c, 1);
+      else if (s.dir > 0) this.setSort(c, -1);
+      else this.setSort(null);
+    };
+    if (this.headerMode) this.sortTimer = window.setTimeout(toggle, 220);
+    else toggle();
+  }
+
+  setSort(c, dir) {
+    this.commitEdit();
+    this.sort = c == null ? null : { col: c, dir };
+    this.buildView();
+    this.render();
+    this.focusInput();
+  }
+
+  // 지금 보이는 순서를 파일 행 순서로 저장
+  applySortToFile() {
+    if (!this.view) return;
+    this.commitEdit();
     this.pushHistory();
-    body.sort((a, b) => {
-      const x = a[c] || "", y = b[c] || "";
-      if (!x || !y) return x ? -1 : y ? 1 : 0; // 빈 칸은 항상 끝으로
-      return dir * collator.compare(x, y);
-    });
-    this.rows = this.rows.slice(0, start).concat(body);
+    this.rows = this.view.map((i) => this.rows[i]);
+    this.view = null;
+    this.buildView(); // 이미 정렬된 순서라 표시만 남음
     this.render();
     this.requestSave();
   }
@@ -969,7 +1116,13 @@ class CsvView extends TextFileView {
   // ── 되돌리기
 
   snapshot() {
-    return { rows: this.rows.map((r) => r.slice()), anchor: { ...this.anchor }, focus: { ...this.focusCell } };
+    return {
+      rows: this.rows.map((r) => r.slice()),
+      anchor: { ...this.anchor },
+      focus: { ...this.focusCell },
+      sort: this.sort && { ...this.sort },
+      view: this.view && this.view.slice(),
+    };
   }
 
   pushHistory() {
@@ -980,6 +1133,8 @@ class CsvView extends TextFileView {
 
   restore(s) {
     this.rows = s.rows;
+    this.sort = s.sort;
+    this.view = s.view;
     this.anchor = s.anchor;
     this.focusCell = s.focus;
     this.render();
@@ -1008,6 +1163,7 @@ class CsvView extends TextFileView {
     this.headerMode = !this.headerMode;
     if (this.file) this.plugin.setHeader(this.file.path, this.headerMode);
     this.updateActions();
+    this.buildView();
     this.render();
     this.focusInput();
   }
@@ -1027,6 +1183,7 @@ class CsvView extends TextFileView {
         const bom = this.bom;
         this.loadText(text);
         this.bom = bom;
+        this.buildView();
       }
       this.sourceMode = false;
       this.sourceEl.hide();

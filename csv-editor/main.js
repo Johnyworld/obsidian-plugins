@@ -244,10 +244,6 @@ class CsvView extends TextFileView {
     this.placeOverlays();
   }
 
-  save() {
-    this.requestSave();
-  }
-
   // ── 데이터
 
   numRows() {
@@ -505,7 +501,7 @@ class CsvView extends TextFileView {
     this.setCell(r, c, v);
     this.refreshCell(r, c);
     this.placeOverlays();
-    this.save();
+    this.requestSave();
   }
 
   clearRange() {
@@ -521,7 +517,7 @@ class CsvView extends TextFileView {
       }
     }
     this.placeOverlays();
-    this.save();
+    this.requestSave();
   }
 
   // ── 키보드
@@ -691,6 +687,7 @@ class CsvView extends TextFileView {
     for (let c = d.c1; c <= d.c2; c++) {
       ghost.createDiv({ cls: "csv-editor-col-ghost-cell", text: this.headEl(c).textContent }).style.width = d.width[c] + "px";
     }
+    ghost.style.left = "0";
     ghost.style.top = first.top + "px";
     ghost.style.height = first.height + "px";
     d.ghostW = ghost.offsetWidth;
@@ -698,16 +695,20 @@ class CsvView extends TextFileView {
     d.dir = e.clientX >= d.x ? 1 : -1;
   }
 
-  // 고스트의 앞쪽 끝(오른쪽으로 끌면 오른쪽 끝)이 지난 나머지 열 가운데의 개수 = 들어갈 자리.
+  // 고스트의 앞쪽 끝(오른쪽으로 끌면 오른쪽 끝)이 옆 열 안으로 1/4 들어가면 그 열이 비켜남.
   // 열의 자리는 지금 비켜나 있는 목표 자리로 셈 (움직이는 중간 자리가 아님)
   colAtX(clientX) {
     const d = this.colDrag;
-    if (clientX !== d.lastX) d.dir = clientX > d.lastX ? 1 : -1;
-    d.lastX = clientX;
+    // 방향은 4px 넘게 움직였을 때만 바꿔서, 손떨림으로 열이 왔다 갔다 하지 않게 함
+    if (Math.abs(clientX - d.lastX) >= 4) {
+      d.dir = clientX > d.lastX ? 1 : -1;
+      d.lastX = clientX;
+    }
     const left = clientX - d.grabX - this.wrapEl.getBoundingClientRect().left;
     const x = d.dir > 0 ? left + d.ghostW : left;
     let at = 0;
-    for (const c of d.rest) if (d.left[c] + d.shift[c] + d.width[c] / 2 < x) at++;
+    const f = d.dir > 0 ? 0.25 : 0.75;
+    for (const c of d.rest) if (d.left[c] + d.shift[c] + d.width[c] * f < x) at++;
     return at;
   }
 
@@ -747,7 +748,7 @@ class CsvView extends TextFileView {
       if (Math.abs(e.clientX - d.x) < 4 && Math.abs(e.clientY - d.y) < 4) return;
       this.startColDrag(e);
     }
-    d.ghost.style.left = e.clientX - d.grabX + "px";
+    d.ghost.style.transform = `translate3d(${e.clientX - d.grabX}px, 0, 0)`;
 
     // 가장자리에 가까우면 옆으로 스크롤
     const s = this.scrollEl.getBoundingClientRect();
@@ -784,7 +785,7 @@ class CsvView extends TextFileView {
     this.anchor = { r: Math.min(this.firstDataRow(), last), c: at };
     this.focusCell = { r: last, c: at + n - 1 };
     this.render(); // 놓은 자리는 이미 보이므로 스크롤하지 않음
-    this.save();
+    this.requestSave();
   }
 
   onMouseMove(e) {
@@ -894,7 +895,7 @@ class CsvView extends TextFileView {
       this.focusCell = { r: r0 + block.length - 1, c: c0 + w - 1 };
     }
     this.render();
-    this.save();
+    this.requestSave();
   }
 
   // ── 행·열 바꾸기
@@ -907,7 +908,7 @@ class CsvView extends TextFileView {
     this.anchor = { r: at, c: this.anchor.c };
     this.focusCell = { r: at + n - 1, c: this.anchor.c };
     this.render();
-    this.save();
+    this.requestSave();
   }
 
   appendRow() {
@@ -923,7 +924,7 @@ class CsvView extends TextFileView {
     this.rows.splice(r1, r2 - r1 + 1);
     this.focusCell = { ...this.anchor };
     this.render();
-    this.save();
+    this.requestSave();
   }
 
   insertCols(at, n) {
@@ -937,7 +938,7 @@ class CsvView extends TextFileView {
     this.anchor = { r: this.anchor.r, c: at };
     this.focusCell = { r: this.anchor.r, c: at + n - 1 };
     this.render();
-    this.save();
+    this.requestSave();
     this.updateSelection(true);
     this.focusInput();
   }
@@ -947,7 +948,7 @@ class CsvView extends TextFileView {
     for (const row of this.rows) if (c1 < row.length) row.splice(c1, c2 - c1 + 1);
     this.focusCell = { ...this.anchor };
     this.render();
-    this.save();
+    this.requestSave();
   }
 
   sortBy(c, dir) {
@@ -962,7 +963,7 @@ class CsvView extends TextFileView {
     });
     this.rows = this.rows.slice(0, start).concat(body);
     this.render();
-    this.save();
+    this.requestSave();
   }
 
   // ── 되돌리기
@@ -983,7 +984,7 @@ class CsvView extends TextFileView {
     this.focusCell = s.focus;
     this.render();
     this.updateSelection(true);
-    this.save();
+    this.requestSave();
   }
 
   undo() {

@@ -238,6 +238,7 @@
   z-index: var(--layer-dragged-item, 1000);
   display: flex;
   pointer-events: none;
+  will-change: transform;
   border-radius: var(--radius-s);
   background-color: var(--background-primary);
   box-shadow: var(--shadow-s), 0 0 0 1px var(--interactive-accent);
@@ -285,5 +286,5 @@
 /* 끄는 동안 비켜나는 열이 지금 위치에서 새 자리로 이어서 미끄러지게 */
 .csv-editor.is-col-dragging .csv-editor-cell,
 .csv-editor.is-col-dragging .csv-editor-colhead {
-  transition: transform 150ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 100ms ease-out;
 }

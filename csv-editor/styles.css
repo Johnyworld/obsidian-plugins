@@ -317,3 +317,18 @@
   background-color: var(--background-modifier-hover);
   color: var(--text-normal);
 }
+
+/* 찾기 (Cmd+F): 찾기 막대 모양은 Obsidian 의 document-search 클래스를 그대로 씀 */
+.csv-editor .document-search-container {
+  flex: 0 0 auto;
+}
+
+::highlight(csv-editor-search) {
+  background-color: var(--text-highlight-bg);
+  color: var(--text-normal);
+}
+
+::highlight(csv-editor-search-current) {
+  background-color: var(--text-accent);
+  color: var(--text-on-accent);
+}

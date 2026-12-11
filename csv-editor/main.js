@@ -1,5 +1,5 @@
 "use strict";
-const { Plugin, TextFileView, Menu, Notice, PluginSettingTab, Setting, TFolder, setIcon, normalizePath } = require("obsidian");
+const { Plugin, TextFileView, Menu, Notice, PluginSettingTab, Setting, TFolder, Scope, setIcon, setTooltip, normalizePath } = require("obsidian");
 
 const VIEW_TYPE = "csv";
 const EXTENSIONS = ["csv", "tsv"];
@@ -113,6 +113,7 @@ class CsvView extends TextFileView {
     this.sortTimer = null;
     this.undoStack = [];
     this.redoStack = [];
+    this.search = null; // 찾기 막대 { matches, idx, ... }
     this.buildDom();
   }
 
@@ -152,9 +153,17 @@ class CsvView extends TextFileView {
     this.updateActions();
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
-        if (leaf === this.leaf) window.setTimeout(() => this.focusInput(), 0);
+        this.setSearchScope(leaf === this.leaf);
+        if (leaf !== this.leaf) return;
+        window.setTimeout(() => {
+          if (!(this.searchEl && this.searchEl.contains(this.searchEl.ownerDocument.activeElement))) this.focusInput();
+        }, 0);
       })
     );
+    this.register(() => {
+      this.setSearchScope(false);
+      this.clearSearchHighlights();
+    });
   }
 
   // ── DOM
@@ -244,6 +253,7 @@ class CsvView extends TextFileView {
   setViewData(data, clear) {
     this.endEdit();
     if (clear) {
+      this.hideSearch(false);
       this.undoStack = [];
       this.redoStack = [];
       this.sort = null;
@@ -396,6 +406,7 @@ class CsvView extends TextFileView {
     this.clampSelection();
     this.updateSelection(false);
     this.updateSaveOrder();
+    this.refreshSearch();
   }
 
   makeCell(tr, tag, r, c) {
@@ -409,6 +420,7 @@ class CsvView extends TextFileView {
   refreshCell(r, c) {
     const el = this.cellEls[r] && this.cellEls[r][c];
     if (el) el.firstChild.textContent = this.getCell(r, c);
+    this.queueSearchRefresh();
   }
 
   // ── 선택
@@ -1156,6 +1168,244 @@ class CsvView extends TextFileView {
     this.restore(s);
   }
 
+  // ── 찾기 (Cmd+F)
+  // Obsidian 의 '현재 파일에서 찾기' 명령은 활성 뷰에 showSearch 가 있으면 그걸 부름.
+  // 그래서 사용자가 바꾼 단축키도 그대로 따라감. 모양·키는 마크다운 편집기의 찾기 막대와 같게 맞춤
+
+  showSearch() {
+    if (this.sourceMode) return;
+    if (!this.search) this.buildSearch();
+    const s = this.search;
+    // 셀을 고치는 중에 고른 글자가 있으면 그걸로 찾음
+    const inp = this.inputEl;
+    const picked = this.editing && inp.selectionStart !== inp.selectionEnd ? inp.value.slice(inp.selectionStart, inp.selectionEnd) : "";
+    this.commitEdit();
+    if (!s.open) {
+      s.open = true;
+      this.contentEl.prepend(this.searchEl);
+      this.setSearchScope(true);
+    }
+    if (picked && !picked.includes("\n")) s.input.value = picked;
+    s.input.focus();
+    s.input.select();
+    this.onSearchInput();
+  }
+
+  buildSearch() {
+    const container = (this.searchEl = createDiv("document-search-container"));
+    const bar = container.createDiv("document-search");
+    const box = bar.createDiv("search-input-container document-search-input");
+    const input = box.createEl("input", { type: "text", attr: { placeholder: "찾기…", spellcheck: "false" } });
+    const countEl = box.createDiv("document-search-count");
+    const buttons = bar.createDiv("document-search-buttons");
+    const button = (icon, tip, fn) => {
+      const b = buttons.createEl("button", { cls: "clickable-icon document-search-button" });
+      setIcon(b, icon);
+      if (setTooltip) setTooltip(b, tip, { placement: "top" });
+      else b.setAttr("aria-label", tip);
+      b.addEventListener("mousedown", (e) => e.preventDefault()); // 찾기 칸의 포커스를 뺏지 않음
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        fn();
+      });
+      return b;
+    };
+    button("arrow-up", "이전\nShift+F3", () => this.findStep(-1));
+    button("arrow-down", "다음\nF3", () => this.findStep(1));
+    const close = bar.createDiv("clickable-icon document-search-close-button");
+    setIcon(close, "x");
+    if (setTooltip) setTooltip(close, "찾기 닫기", { placement: "top" });
+    close.addEventListener("click", (e) => {
+      e.preventDefault();
+      this.hideSearch(true);
+    });
+
+    this.registerDomEvent(input, "input", () => this.onSearchInput());
+    this.registerDomEvent(input, "keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        this.findStep(e.shiftKey ? -1 : 1);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        this.hideSearch(true);
+      }
+    });
+
+    // 찾기 막대가 열린 동안만 켜지는 단축키. 표에 포커스가 있어도 동작함
+    const scope = new Scope(this.app.scope);
+    const next = () => (this.findStep(1), false);
+    const prev = () => (this.findStep(-1), false);
+    scope.register([], "F3", next);
+    scope.register(["Mod"], "G", next);
+    scope.register(["Shift"], "F3", prev);
+    scope.register(["Mod", "Shift"], "G", prev);
+    scope.register([], "Escape", (e) => {
+      // 셀을 고치던 중이면 Esc 는 편집 취소에만 씀
+      if (e.defaultPrevented || this.editing) return true;
+      this.hideSearch(true);
+      return false;
+    });
+
+    this.search = { open: false, input, countEl, scope, scopeOn: false, matches: [], idx: -1, ranges: [], timer: 0 };
+  }
+
+  setSearchScope(on) {
+    const s = this.search;
+    if (!s) return;
+    on = on && s.open;
+    if (on === s.scopeOn) return;
+    s.scopeOn = on;
+    if (on) this.app.keymap.pushScope(s.scope);
+    else this.app.keymap.popScope(s.scope);
+  }
+
+  hideSearch(focus) {
+    const s = this.search;
+    if (!s || !s.open) return;
+    s.open = false;
+    this.searchEl.detach();
+    s.input.value = "";
+    s.input.removeClass("mod-no-match");
+    s.matches = [];
+    s.idx = -1;
+    this.clearSearchHighlights();
+    this.setSearchScope(false);
+    if (focus) this.focusInput();
+  }
+
+  // 대소문자 구분 없이, 보이는 순서(행 → 열)대로. 한 칸에 여러 번 나오면 각각 셈
+  findMatches(q) {
+    const out = [];
+    if (!q) return out;
+    const nR = this.numRows();
+    for (let r = 0; r < nR; r++) {
+      for (let c = 0; c < this.nCols; c++) {
+        const text = this.getCell(r, c);
+        if (!text) continue;
+        const low = text.toLowerCase();
+        for (let i = low.indexOf(q); i !== -1; i = low.indexOf(q, i + q.length)) {
+          out.push({ r, c, start: i, end: Math.min(i + q.length, text.length) });
+        }
+      }
+    }
+    return out;
+  }
+
+  // 활성 셀부터(그 칸 포함) 처음 나오는 결과
+  matchFrom(r, c, start) {
+    const m = this.search.matches;
+    for (let i = 0; i < m.length; i++) {
+      const x = m[i];
+      if (x.r > r || (x.r === r && (x.c > c || (x.c === c && x.start >= start)))) return i;
+    }
+    return m.length ? 0 : -1;
+  }
+
+  onSearchInput() {
+    const s = this.search;
+    const q = s.input.value.toLowerCase();
+    s.matches = this.findMatches(q);
+    s.input.toggleClass("mod-no-match", !!q && !s.matches.length);
+    s.idx = -1;
+    if (s.matches.length) this.selectMatch(this.matchFrom(this.anchor.r, this.anchor.c, 0));
+    else {
+      this.paintSearch();
+      this.updateSearchCount();
+    }
+  }
+
+  findStep(d) {
+    const s = this.search;
+    if (!s || !s.open || !s.matches.length) return;
+    this.commitEdit();
+    let i = s.idx;
+    if (i < 0) i = d > 0 ? this.matchFrom(this.anchor.r, this.anchor.c, 0) : this.matchFrom(this.anchor.r, this.anchor.c, 0) - 1;
+    else i += d;
+    this.selectMatch(i);
+  }
+
+  selectMatch(i) {
+    const s = this.search;
+    const n = s.matches.length;
+    if (!n) return;
+    s.idx = ((i % n) + n) % n;
+    const m = s.matches[s.idx];
+    this.select(m.r, m.c, false);
+    this.paintSearch();
+    this.updateSearchCount();
+  }
+
+  updateSearchCount() {
+    const s = this.search;
+    s.countEl.toggle(!!s.input.value);
+    s.countEl.setText(`${s.idx + 1} / ${s.matches.length}`);
+  }
+
+  // 표를 다시 그리거나 값이 바뀌면 결과를 다시 셈. 지금 결과 자리는 그대로 두고 선택은 옮기지 않음
+  refreshSearch() {
+    const s = this.search;
+    if (!s || !s.open) return;
+    window.cancelAnimationFrame(s.timer);
+    const cur = s.matches[s.idx];
+    s.matches = this.findMatches(s.input.value.toLowerCase());
+    s.input.toggleClass("mod-no-match", !!s.input.value && !s.matches.length);
+    if (!cur || !s.matches.length) s.idx = -1;
+    else {
+      const same = s.matches.findIndex((x) => x.r === cur.r && x.c === cur.c && x.start === cur.start);
+      s.idx = same !== -1 ? same : -1;
+    }
+    this.paintSearch();
+    this.updateSearchCount();
+  }
+
+  queueSearchRefresh() {
+    const s = this.search;
+    if (!s || !s.open) return;
+    window.cancelAnimationFrame(s.timer);
+    s.timer = window.requestAnimationFrame(() => this.refreshSearch());
+  }
+
+  // 글자 위에만 칠함 (CSS Custom Highlight). 셀 DOM 은 건드리지 않음.
+  // 하이라이트는 창마다 하나를 여러 CSV 화면이 같이 쓰므로, 내가 넣은 범위만 넣고 뺌
+  searchHighlights() {
+    const win = this.contentEl.ownerDocument.defaultView;
+    const reg = win.CSS && win.CSS.highlights;
+    if (!reg || !win.Highlight) return null;
+    for (const name of ["csv-editor-search", "csv-editor-search-current"]) if (!reg.has(name)) reg.set(name, new win.Highlight());
+    return { all: reg.get("csv-editor-search"), cur: reg.get("csv-editor-search-current") };
+  }
+
+  clearSearchHighlights() {
+    const s = this.search;
+    if (!s || !s.ranges.length) return;
+    const h = this.searchHighlights();
+    if (h) for (const r of s.ranges) {
+      h.all.delete(r);
+      h.cur.delete(r);
+    }
+    s.ranges = [];
+  }
+
+  paintSearch() {
+    this.clearSearchHighlights();
+    const s = this.search;
+    const h = this.searchHighlights();
+    if (!h) return;
+    const doc = this.contentEl.ownerDocument;
+    s.matches.forEach((m, i) => {
+      const el = this.cellEls[m.r] && this.cellEls[m.r][m.c];
+      const node = el && el.firstChild && el.firstChild.firstChild;
+      if (!node || node.nodeType !== 3 || m.end > node.length) return;
+      const range = doc.createRange();
+      range.setStart(node, m.start);
+      range.setEnd(node, m.end);
+      (i === s.idx ? h.cur : h.all).add(range);
+      s.ranges.push(range);
+    });
+  }
+
   // ── 보기 전환
 
   toggleHeader() {
@@ -1171,6 +1421,7 @@ class CsvView extends TextFileView {
   toggleSource() {
     this.commitEdit();
     if (!this.sourceMode) {
+      this.hideSearch(false);
       this.sourceMode = true;
       this.sourceEl.value = this.serialize();
       this.scrollEl.hide();

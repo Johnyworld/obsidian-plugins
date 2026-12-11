@@ -79,6 +79,7 @@ Opens `.csv` and `.tsv` files as a table. The table uses the same theme variable
 - **Rows and columns:** right-click for insert, delete and sort (empty cells sort last). `새 행` under the table and `+` in the header add one at the end.
 - **Header:** the heading button at the top right shows the first row as the table header. Without it, columns are labeled A, B, C. The choice is remembered per file; the default is in the plugin settings.
 - **Raw text:** the code button switches to the file's raw text, for things the table can't do.
+- **Find:** `Cmd+F` opens the same find bar as in notes. Matches are highlighted in the cells (case-insensitive, row by row); `Enter` / `F3` / `Cmd+G` go to the next one, with `Shift` the previous one, `Esc` closes. It follows your hotkey for `Search current file`.
 - `Cmd+Z` / `Cmd+Shift+Z` undo and redo table edits.
 - **Saving:** keeps the file's delimiter (`,` or `;`, tab for `.tsv`), line endings, BOM and final newline. Values are quoted only when needed, so a file that quoted every value gets rewritten with fewer quotes.
 - **New file:** right-click a folder → `새 CSV 파일`, or run the command `새 CSV 파일`.

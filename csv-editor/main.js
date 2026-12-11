@@ -1332,9 +1332,27 @@ class CsvView extends TextFileView {
     if (!n) return;
     s.idx = ((i % n) + n) % n;
     const m = s.matches[s.idx];
-    this.select(m.r, m.c, false);
+    this.anchor = { r: m.r, c: m.c };
+    this.focusCell = { r: m.r, c: m.c };
+    this.updateSelection(false);
+    this.centerCell(m.r, m.c);
     this.paintSearch();
     this.updateSearchCount();
+  }
+
+  // 셀을 스크롤 영역 가운데로. 위에 고정된 머리글 높이는 빼고 남은 영역의 가운데에 맞춤.
+  // 머리글 행은 늘 보이므로 가로로만 맞춤
+  centerCell(r, c) {
+    const el = this.cellEls[r] && this.cellEls[r][c];
+    if (!el) return;
+    const sc = this.scrollEl;
+    const s = sc.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    sc.scrollLeft += b.left + b.width / 2 - (s.left + sc.clientWidth / 2);
+    if (this.headerMode && r === 0) return;
+    const head = this.tableEl.tHead;
+    const headH = head ? head.offsetHeight : 0;
+    sc.scrollTop += b.top + b.height / 2 - (s.top + headH + (sc.clientHeight - headH) / 2);
   }
 
   updateSearchCount() {

@@ -535,15 +535,27 @@
 }
 .habit-heat-scroll {
   overflow-x: auto;
+  scrollbar-width: none; /* 스크롤바 숨김 (트랙패드·휠·터치로는 스크롤됨) */
   /* 칸 hover·선택 아웃라인(칸 밖 3px)이 스크롤 영역 가장자리에서 잘리지 않게 여유를 두고, 음수 마진으로 위치는 그대로 */
   padding: 3px;
   margin: 0 -3px;
 }
+.habit-heat-scroll::-webkit-scrollbar {
+  display: none;
+}
+.habit-heat-scroll.is-panning,
+.habit-heat-scroll.is-panning * {
+  cursor: grabbing !important;
+  user-select: none;
+}
 .habit-heat-grid {
+  user-select: none; /* 끌어서 스크롤할 때 월·요일 글자가 선택되지 않게 */
   display: grid;
-  grid-template-columns: auto repeat(var(--habit-heat-weeks), minmax(9px, 1fr));
+  --habit-heat-cell: 10px; /* main.js HEAT_CELL 과 같게. 모든 보기에서 칸 크기 고정 */
+  grid-template-columns: auto repeat(var(--habit-heat-weeks), var(--habit-heat-cell));
+  grid-template-rows: auto repeat(7, var(--habit-heat-cell));
   gap: 3px;
-  width: 100%;
+  width: max-content;
 }
 .habit-heat-month {
   grid-row: 1;
@@ -563,7 +575,8 @@
   color: var(--text-faint);
 }
 .habit-heat-cell {
-  aspect-ratio: 1;
+  width: var(--habit-heat-cell, 10px);
+  height: var(--habit-heat-cell, 10px);
   border-radius: 2px;
   background: color-mix(in srgb, var(--text-normal) 8%, transparent);
   -webkit-tap-highlight-color: transparent;

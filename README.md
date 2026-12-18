@@ -5,7 +5,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | Plugin | What it does |
 | --- | --- |
 | [goal-meter](goal-meter) | Progress bars (`<meter>`) with a marker at today's position in the current week, month, quarter or year. Page settings go in a ` ```goal-meter ` block. |
-| [habit-calendar](habit-calendar) | Shows habits as colored dots on a calendar from a ` ```habit ` (or ` ```habbit `) block. You can check off, add and edit habits right on the calendar. Switch to a heatmap of the last year with the header buttons. |
+| [habit-calendar](habit-calendar) | Shows habits as colored dots on a calendar from a ` ```habit ` (or ` ```habbit `) block. You can check off, add and edit habits right on the calendar. Switch to a heatmap of recent weeks or a whole year with the header buttons. |
 | [inline-icon](inline-icon) | Renders text like `::check::` or `::rocket#3b82f6::` as an inline SVG icon, with autocomplete. |
 | [folder-mount](folder-mount) | Mounts folders outside the vault as symlinks under `Mounts/`, so you can browse and edit them in Obsidian without making them vaults. Desktop only. |
 | [csv-editor](csv-editor) | Opens `.csv` and `.tsv` files as an editable table that looks like a Bases table view. |
@@ -48,15 +48,15 @@ view: heatmap
 
 ### Habit chips
 
-The chips under the header pick what to show, one at a time: `전체` or one habit. With one habit picked, the line below shows this month (last year in the heatmap), the current streak and the total. The pencil at its right edits the name, color and `숨기기`, or deletes the habit.
+The chips under the header pick what to show, one at a time: `전체` or one habit. With one habit picked, the line below shows this month (the shown weeks or year in the heatmap), the current streak and the total. The pencil at its right edits the name, color and `숨기기`, or deletes the habit.
 
 Drag a habit chip to change the order (on touch, press and hold first). The new order is written to the block. Habits without a set color get their current color written down, so reordering doesn't change their colors.
 
 ### Calendar and heatmap
 
-The two icon buttons in the header switch between the calendar and a heatmap of the last year (one column per week, like GitHub's contribution graph). The choice is saved in the block as `view: heatmap`.
+The two icon buttons in the header switch between the calendar and a heatmap (one column per week, like GitHub's contribution graph). The choice is saved in the block as `view: heatmap`.
 
-The heatmap starts at the last year. `<` goes back to this calendar year, then earlier years, down to the earliest year with records; `>` comes back.
+The heatmap starts at `최근`: as many recent weeks as fit the block's width. `<` goes back to this calendar year, then earlier years, down to the earliest year with records; `>` comes back. A year that doesn't fit scrolls sideways (no scrollbar) and opens at December.
 
 - **전체:** each day's cell gets a darker blue the more habits were done that day. Click a cell to check habits off, like on the calendar.
 - **One habit:** done days are filled with the habit's color. Click a cell to toggle it.

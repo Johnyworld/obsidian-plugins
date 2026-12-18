@@ -167,26 +167,75 @@ function makeSaver(plugin, el, ctx, data) {
 }
 
 // ─────────────────────────────── 히트맵 공통
-const HEAT_WEEKS = 53; // 최근 1년: 이번 주 + 지난 52주
+const HEAT_MAX_WEEKS = 53; // '최근' 보기의 최대 주 수 (이번 주 + 지난 52주)
+const HEAT_MIN_WEEKS = 8;
+const HEAT_CELL = 10; // 칸 크기(px). styles.css .habit-heat-grid 의 --habit-heat-cell 과 같게
+const HEAT_GAP = 3; // styles.css .habit-heat-grid gap 과 같게
+const HEAT_DOW_W = 18; // 요일 이름 열 폭(대략)
+
+// '최근' 보기: 블록 안쪽 폭에 들어가는 주 수
+function heatWeeksFor(width) {
+  const n = Math.floor((width - HEAT_DOW_W + HEAT_GAP) / (HEAT_CELL + HEAT_GAP));
+  return Math.max(HEAT_MIN_WEEKS, Math.min(HEAT_MAX_WEEKS, n));
+}
 const HEAT_MIN = 20; // 전체보기에서 가장 연한 색의 진하기(%)
 const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
 
-// 히트맵 기간: year가 null이면 최근 1년, 아니면 그 해 1월 1일 ~ 12월 31일
-function heatRange(year, weekStart) {
+// 히트맵 기간: year가 null이면 최근 weeks주(폭에 맞춤), 아니면 그 해 1월 1일 ~ 12월 31일
+function heatRange(year, weekStart, weeks) {
   const t = new Date();
   const today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
   let from, to, label;
   if (year == null) {
     const lead = (today.getDay() - weekStart + 7) % 7;
-    from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - lead - (HEAT_WEEKS - 1) * 7);
+    from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - lead - (weeks - 1) * 7);
     to = today;
-    label = "최근 1년";
+    label = "최근";
   } else {
     from = new Date(year, 0, 1);
     to = new Date(year, 11, 31);
     label = `${year}년`;
   }
   return { year, from, to, today, label, fromKey: dateKey(from), toKey: dateKey(to) };
+}
+
+// 마우스로 끌어서 가로 스크롤 (5px 넘게 움직여야 끌기로 봄 → 그보다 짧으면 평소 클릭)
+// 터치는 브라우저 기본 스크롤을 그대로 씀
+const DRAG_SCROLL_PX = 5;
+function dragToScroll(scroll) {
+  scroll.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    if (scroll.scrollWidth <= scroll.clientWidth) return;
+    const sx = e.clientX, sl = scroll.scrollLeft;
+    let panning = false;
+    const onMove = (ev) => {
+      const dx = ev.clientX - sx;
+      if (!panning) {
+        if (Math.abs(dx) <= DRAG_SCROLL_PX) return;
+        panning = true;
+        scroll.addClass("is-panning");
+      }
+      ev.preventDefault();
+      scroll.scrollLeft = sl - dx;
+    };
+    const onUp = () => {
+      document.removeEventListener("pointermove", onMove, true);
+      document.removeEventListener("pointerup", onUp, true);
+      document.removeEventListener("pointercancel", onUp, true);
+      if (!panning) return;
+      scroll.removeClass("is-panning");
+      // 끌고 놓을 때 생기는 클릭이 칸 체크로 처리되지 않게 한 번 막음
+      const block = (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      scroll.addEventListener("click", block, { capture: true, once: true });
+      setTimeout(() => scroll.removeEventListener("click", block, { capture: true }), 0);
+    };
+    document.addEventListener("pointermove", onMove, true);
+    document.addEventListener("pointerup", onUp, true);
+    document.addEventListener("pointercancel", onUp, true);
+  });
 }
 
 // 기간의 잔디 격자를 그림. decorate(cell, k, date)로 칸을 꾸밈
@@ -210,7 +259,7 @@ function buildHeatGrid(parent, weekStart, range, decorate) {
     const lb = grid.createDiv({ cls: "habit-heat-dow", text: dow % 2 === 1 ? DOW_NAMES[dow] : "" });
     lb.style.gridRow = String(r + 2);
   }
-  // 월 이름: 1일이 들어 있는 주 위에 (최근 1년에서는 1월 대신 연도)
+  // 월 이름: 1일이 들어 있는 주 위에 ('최근'에서는 1월 대신 연도)
   const labels = [];
   for (let c = 0; c < weeks; c++) {
     for (let r = 0; r < 7; r++) {
@@ -245,8 +294,9 @@ function buildHeatGrid(parent, weekStart, range, decorate) {
     }
   }
   // 오늘이 들어 있는 기간이면 오늘 쪽(오른쪽)이 보이게
-  const hasToday = today >= from && today <= to;
-  requestAnimationFrame(() => (scroll.scrollLeft = hasToday ? scroll.scrollWidth : 0));
+  // 연도 보기는 폭이 모자라면 가로 스크롤: 기본은 끝(12월) 쪽
+  requestAnimationFrame(() => (scroll.scrollLeft = scroll.scrollWidth));
+  dragToScroll(scroll);
   return grid;
 }
 
@@ -261,6 +311,22 @@ function render(plugin, el, source, ctx) {
   if (state.filter !== ALL && !data.habits.some((h) => h.name === state.filter)) state.filter = ALL;
 
   const root = el.createDiv({ cls: "habit-cal" });
+  // 블록 안쪽 폭 (padding 제외). 아직 화면에 안 붙었으면 0
+  const innerWidth = () => {
+    const cs = getComputedStyle(root);
+    return root.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+  };
+  // '최근' 보기: 폭이 바뀌어 들어가는 주 수가 달라지면 다시 그림
+  const ro = new ResizeObserver(() => {
+    if (!root.isConnected) return ro.disconnect();
+    const w = innerWidth();
+    if (w <= 0) return;
+    const weeks = heatWeeksFor(w);
+    if (weeks === state.heatWeeks) return;
+    state.heatWeeks = weeks;
+    if (data.view === "heatmap" && state.heatYear == null) draw();
+  });
+  ro.observe(root);
   // 라이브 프리뷰에서 클릭 시 소스 편집으로 전환되지 않도록
   root.addEventListener("mousedown", (e) => e.stopPropagation());
   root.addEventListener("click", (e) => e.stopPropagation());
@@ -283,7 +349,10 @@ function render(plugin, el, source, ctx) {
     const visible = data.habits.filter((h) => !h.hidden); // 전체보기에 나오는 습관
     // 칩·통계 숫자: 달력은 보고 있는 달, 히트맵은 보고 있는 기간
     const ymPrefix = `${y}-${pad(m + 1)}-`;
-    const range = heatRange(state.heatYear ?? null, data.weekStart);
+    // '최근' 주 수: 지금 폭으로 계산 (아직 화면에 안 붙었으면 지난 값, 없으면 최대)
+    const w = innerWidth();
+    if (w > 0) state.heatWeeks = heatWeeksFor(w);
+    const range = heatRange(state.heatYear ?? null, data.weekStart, state.heatWeeks ?? HEAT_MAX_WEEKS);
     const periodCount = (h) =>
       heat
         ? [...h.dates].filter((k) => k >= range.fromKey && k <= range.toKey).length
@@ -299,7 +368,7 @@ function render(plugin, el, source, ctx) {
       return b;
     };
     if (heat) {
-      // 이전 연도들 < 올해 < 최근 1년 (기록이 있는 가장 이른 해까지)
+      // 이전 연도들 < 올해 < 최근 (기록이 있는 가장 이른 해까지)
       const thisYear = now.getFullYear();
       let minYear = thisYear;
       for (const h of data.habits) for (const k of h.dates) minYear = Math.min(minYear, +k.slice(0, 4));

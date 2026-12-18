@@ -570,7 +570,7 @@
 }
 /* 단일 습관: 습관 색 */
 .habit-heat-cell.is-done {
-  background: var(--habit-cal-color);
+  background: color-mix(in srgb, var(--habit-cal-color) 75%, transparent);
 }
 /* 전체보기: 1개 한 날 20% ~ 기간 중 가장 많이 한 날 100% 파란색 (진하기는 JS가 --habit-heat-lv로 줌) */
 .habit-heat {

@@ -866,20 +866,27 @@ function renderPopover() {
   inh.pace = validStep(effPeriod, page.pace ?? settings.defaultStep);
 
   section("값");
+  // 증감 단위: ←/→ 버튼과 숫자 칸의 위아래 화살표가 이만큼 움직임 (meter 태그의 data-step, 없으면 1)
+  const stepVal = Number(a("data-step"));
+  const unit = stepVal > 0 ? stepVal : 1;
+  const decimals = (String(unit).split(".")[1] ?? "").length;
+  const fmt = (n) => String(Number(n.toFixed(decimals))); // 0.1 + 0.2 같은 오차 정리
+  const unitLabel = fmt(unit);
+
   // ← [ 숫자 ] → 스테퍼
   const stepper = (label, key, placeholder) => {
     const ctl = row(label);
     ctl.addClass("is-stepper");
-    const dec = ctl.createEl("button", { attr: { "aria-label": "1 감소" } });
+    const dec = ctl.createEl("button", { attr: { "aria-label": `${unitLabel} 감소` } });
     setIcon(dec, "chevron-left");
-    const field = input(ctl, "number", a(key), (v) => set(key, v), { placeholder });
-    const inc = ctl.createEl("button", { attr: { "aria-label": "1 증가" } });
+    const field = input(ctl, "number", a(key), (v) => set(key, v), { placeholder, step: unitLabel });
+    const inc = ctl.createEl("button", { attr: { "aria-label": `${unitLabel} 증가` } });
     setIcon(inc, "chevron-right");
     const step = (d) => (e) => {
       e.preventDefault();
-      const next = (Number(field.value) || 0) + d;
-      field.value = String(next);
-      set(key, String(next));
+      const next = fmt((Number(field.value) || 0) + d * unit);
+      field.value = next;
+      set(key, next);
     };
     dec.addEventListener("click", step(-1));
     inc.addEventListener("click", step(1));
@@ -887,6 +894,12 @@ function renderPopover() {
   stepper("현재 값", "value", "0");
   stepper("최소", "min", "0");
   stepper("최대", "max", "1");
+  const stepCtl = row("증감 단위");
+  stepCtl.addClass("is-step");
+  input(stepCtl, "number", a("data-step"), (v) => {
+    const n = Number(v);
+    set("data-step", v && n > 0 && n !== 1 ? v : null, true); // 1이거나 비우면 속성을 지움
+  }, { placeholder: "1", min: "0", step: "any" });
 
   section("기간");
   select(

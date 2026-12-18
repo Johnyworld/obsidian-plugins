@@ -564,3 +564,19 @@
 .is-mobile .goal-meter-page-body .goal-meter-popover-row {
   min-height: var(--gm-h);
 }
+
+/* 증감 단위 칸: 위 스테퍼(‹ 숫자 ›)와 같은 너비, 가운데 정렬 */
+:is(.goal-meter-popover, .goal-meter-page-body) .goal-meter-popover-control.is-step input {
+  width: calc(var(--gm-h) * 2 + 64px);
+  text-align: center;
+  font-family: var(--font-monospace);
+  -moz-appearance: textfield;
+}
+.goal-meter-popover.is-sheet .goal-meter-popover-control.is-step input {
+  width: calc(var(--gm-h) * 2 + 72px);
+}
+.goal-meter-popover-control.is-step input::-webkit-outer-spin-button,
+.goal-meter-popover-control.is-step input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}

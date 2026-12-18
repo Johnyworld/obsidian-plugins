@@ -196,10 +196,6 @@
   min-width: 0;
   justify-content: flex-end;
 }
-.habit-cal-filter {
-  flex: 0 1 auto;
-  min-width: 0;
-}
 .habit-cal-add {
   flex: none;
 }
@@ -453,50 +449,10 @@
 
 /* ───────── 헤더 버튼 커서 (색은 테마를 따름) */
 .habit-cal-btn,
-.habit-cal-filter,
 .habit-cal-add,
 .habit-cal-today-btn,
 .habit-cal-pop-close {
   cursor: pointer;
-}
-
-/* 보기 선택 버튼 */
-.habit-cal-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 160px;
-  height: 26px;
-  padding: 0 8px 0 10px;
-  font-size: var(--font-ui-smaller);
-}
-.habit-cal-filter-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.habit-cal-filter-icon {
-  display: inline-flex;
-  color: var(--text-muted);
-}
-.habit-cal-filter-icon svg {
-  width: 14px;
-  height: 14px;
-}
-@container (max-width: 380px) {
-  /* 공간이 모자라면 보기 버튼 글자가 말줄임으로 줄어듦 */
-  .habit-cal-filter {
-    flex: 0 1 auto;
-    min-width: 0;
-    padding: 0 6px 0 8px;
-  }
-  .habit-cal-add {
-    flex: none;
-    padding: 0 8px;
-  }
-}
-.is-mobile .habit-cal-filter {
-  height: 32px;
 }
 
 /* 다이얼로그: 닫기(X)·하단 버튼 커서 */
@@ -513,10 +469,10 @@
 .habit-cal {
   --hc-hover-bg: color-mix(in srgb, var(--background-modifier-form-field) 85%, black);
 }
-.habit-cal .habit-cal-head :is(.habit-cal-filter, .habit-cal-add, .habit-cal-today-btn) {
+.habit-cal .habit-cal-head :is(.habit-cal-add, .habit-cal-today-btn) {
   background-color: var(--background-modifier-form-field);
 }
-.habit-cal .habit-cal-head :is(.habit-cal-filter, .habit-cal-add, .habit-cal-today-btn):hover {
+.habit-cal .habit-cal-head :is(.habit-cal-add, .habit-cal-today-btn):hover {
   background-color: var(--hc-hover-bg);
 }
 
@@ -539,7 +495,7 @@
 }
 
 /* 모바일: 버튼·입력칸 모서리 8px (색상 원은 제외) */
-.is-mobile .habit-cal .habit-cal-head :is(.habit-cal-filter, .habit-cal-add, .habit-cal-today-btn, .habit-cal-btn),
+.is-mobile .habit-cal .habit-cal-head :is(.habit-cal-add, .habit-cal-today-btn, .habit-cal-btn),
 .is-mobile .habit-cal-dialog .modal-button-container button,
 .is-mobile .habit-cal-dialog input.habit-cal-input {
   border-radius: 8px;
@@ -555,11 +511,6 @@
   justify-content: stretch;
   gap: 6px;
 }
-.is-mobile .habit-cal .habit-cal-filter {
-  flex: 1 1 auto;
-  max-width: none;
-  justify-content: space-between;
-}
 
 /* 범례 여백 */
 .habit-cal .habit-cal-legend {
@@ -569,4 +520,251 @@
 /* 오늘 날짜 타원: 헤더 버튼과 같은 배경 (글자 색은 기존 그대로) */
 .habit-cal .habit-cal-cell.is-today .habit-cal-num {
   background: var(--background-modifier-form-field);
+}
+
+/* ───────── 히트맵 보기 (한 열 = 한 주, 한 줄 = 요일) */
+.habit-cal.is-heatmap {
+  max-width: 760px;
+}
+.habit-cal-title.is-heat {
+  min-width: 64px;
+  padding: 0 4px;
+}
+.habit-cal-btn.is-invisible {
+  visibility: hidden;
+}
+.habit-heat-scroll {
+  overflow-x: auto;
+  /* 칸 hover·선택 아웃라인(칸 밖 3px)이 스크롤 영역 가장자리에서 잘리지 않게 여유를 두고, 음수 마진으로 위치는 그대로 */
+  padding: 3px;
+  margin: 0 -3px;
+}
+.habit-heat-grid {
+  display: grid;
+  grid-template-columns: auto repeat(var(--habit-heat-weeks), minmax(9px, 1fr));
+  gap: 3px;
+  width: 100%;
+}
+.habit-heat-month {
+  grid-row: 1;
+  width: 0; /* 글자 폭이 열 너비를 키우지 않게 (옆 칸으로 넘쳐 보임) */
+  overflow: visible;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-faint);
+}
+.habit-heat-dow {
+  grid-column: 1;
+  padding-right: 4px;
+  font-size: 10px;
+  line-height: 1;
+  align-self: center;
+  color: var(--text-faint);
+}
+.habit-heat-cell {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-normal) 8%, transparent);
+  -webkit-tap-highlight-color: transparent;
+}
+/* 단일 습관: 습관 색 */
+.habit-heat-cell.is-done {
+  background: var(--habit-cal-color);
+}
+/* 전체보기: 1개 한 날 20% ~ 기간 중 가장 많이 한 날 100% 파란색 (진하기는 JS가 --habit-heat-lv로 줌) */
+.habit-heat {
+  --habit-heat-blue: #3b82f6;
+}
+.habit-heat-cell.is-lv {
+  background: color-mix(in srgb, var(--habit-heat-blue) var(--habit-heat-lv), transparent);
+}
+.habit-heat-cell.is-out {
+  visibility: hidden;
+}
+.habit-heat-cell.is-upcoming {
+  opacity: 0.5;
+}
+.habit-heat-cell.is-today {
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+.habit-heat-cell.is-clickable {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .habit-heat-cell.is-clickable:hover {
+    outline: 1px solid var(--text-muted);
+    outline-offset: 1px;
+  }
+}
+.habit-heat-cell.is-active {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+/* ───────── 달력 | 히트맵 전환 버튼: 배경 없이 아이콘 색으로만 선택 표시 */
+.habit-cal-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.habit-cal .habit-cal-head .habit-cal-seg-btn {
+  padding: 3px;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.habit-cal .habit-cal-head .habit-cal-seg-btn:hover {
+  background: transparent;
+  color: var(--text-muted);
+}
+.habit-cal .habit-cal-head .habit-cal-seg-btn.is-active {
+  color: var(--text-normal);
+}
+.habit-cal-seg-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.is-mobile .habit-cal .habit-cal-head .habit-cal-seg-btn {
+  padding: 6px;
+}
+
+/* ───────── 숨김 */
+.habit-cal-badge {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--background-modifier-hover);
+}
+.habit-cal-hide {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  cursor: pointer;
+}
+.habit-cal-hide input {
+  margin-top: 3px;
+}
+.habit-cal-hide-desc {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+/* ───────── 습관 칩 (라디오처럼 하나 선택) */
+.habit-cal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 2px 0 8px;
+}
+.habit-cal .habit-cal-chips .habit-cal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* hover와 선택: 글자는 밝게(다크 테마에서 흰색), 배경은 살짝 밝게 */
+.habit-cal .habit-cal-chips .habit-cal-chip:hover,
+.habit-cal .habit-cal-chips .habit-cal-chip.is-active {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.habit-cal .habit-cal-chips .habit-cal-chip.is-hidden:not(.is-active):not(:hover) {
+  opacity: 0.55;
+}
+.habit-cal .habit-cal-chips .habit-cal-chip.is-toggle:not(:hover) {
+  color: var(--text-faint);
+}
+.habit-cal-chip .habit-cal-dot {
+  width: 8px;
+  height: 8px;
+}
+.habit-cal-chip-icon {
+  display: inline-flex;
+}
+.habit-cal-chip-icon svg {
+  width: 13px;
+  height: 13px;
+}
+.is-mobile .habit-cal .habit-cal-chips .habit-cal-chip {
+  height: 26px;
+  padding: 0 6px;
+}
+
+/* ───────── 고른 습관 통계 + 연필 */
+.habit-cal-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: -2px 0 8px;
+  padding: 0 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.habit-cal .habit-cal-stats .habit-cal-edit {
+  margin-left: auto;
+  padding: 3px;
+  cursor: pointer;
+}
+.habit-cal-edit svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ───────── 칩 드래그 (순서 바꾸기) */
+.habit-cal .habit-cal-chips .habit-cal-chip.is-habit {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.habit-cal .habit-cal-chips .habit-cal-chip.is-placeholder {
+  opacity: 0.3;
+}
+.habit-cal.is-chip-dragging,
+.habit-cal.is-chip-dragging * {
+  cursor: grabbing !important;
+}
+.habit-cal-chip-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: var(--layer-dragged-item, 80);
+  pointer-events: none;
+  opacity: 0.9;
+}
+.habit-cal-chip-ghost .habit-cal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 8px;
+  background: var(--background-secondary-alt, var(--background-secondary));
+  box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.2));
+  font-size: var(--font-ui-smaller);
+  color: var(--text-normal);
+  white-space: nowrap;
+}
+.habit-cal-chip-ghost .habit-cal-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.habit-cal-chip-ghost .habit-cal-legend-count {
+  color: var(--text-faint);
 }

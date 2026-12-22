@@ -9,6 +9,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [inline-icon](inline-icon) | Renders text like `::check::` or `::rocket#3b82f6::` as an inline SVG icon, with autocomplete. |
 | [folder-mount](folder-mount) | Mounts folders outside the vault as symlinks under `Mounts/`, so you can browse and edit them in Obsidian without making them vaults. Desktop only. |
 | [csv-editor](csv-editor) | Opens `.csv` and `.tsv` files as an editable table that looks like a Bases table view. |
+| [fold-toggle](fold-toggle) | One button in the note header (and a command) that folds or unfolds all headings and lists. |
 
 ## Install
 
@@ -104,6 +105,15 @@ Opens `.csv` and `.tsv` files as a table. The table uses the same theme variable
 - **Saving:** keeps the file's delimiter (`,` or `;`, tab for `.tsv`), line endings, BOM and final newline. Values are quoted only when needed, so a file that quoted every value gets rewritten with fewer quotes.
 - **New file:** right-click a folder → `새 CSV 파일`, or run the command `새 CSV 파일`.
 - Turn off other CSV plugins (for example the old `CSV Editor` by death_au). Only one plugin can handle `.csv` files.
+
+## fold-toggle
+
+Click the button at the top right of a note, or run the command `모두 접기/펼치기` (assign a hotkey, or add it to the mobile toolbar).
+
+- At least one visible heading or list item is open → folds everything, nested ones included.
+- Nothing visible is open → unfolds everything.
+- Works in Live Preview, source mode and reading view. Properties are not counted.
+- Follows "Fold heading" and "Fold indent" in Settings → Editor.
 
 ## Notes
 

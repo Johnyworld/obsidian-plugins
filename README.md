@@ -31,10 +31,11 @@ Priority: path argument > `OBSIDIAN_VAULTS` > typed input.
 
 - Pulls the latest version first (`git pull`), then overwrites `main.js`, `manifest.json` and `styles.css` in the vault.
 - Keeps each plugin's settings (`data.json`).
-- Skips a plugin folder that is already a symlink to this repo.
+- Replaces a symlinked plugin folder with a real copy, keeping its `data.json`. Symlinks don't sync to other devices such as an iPhone. After changing a plugin in this repo, run the script again to update your vaults.
+- Installs each plugin into a folder named after its `id`. `habit-calendar` and `csv-editor` use the ids `rotein-habit-calendar` and `rotein-csv-editor`, because unrelated plugins in the Obsidian store already use the short ids and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
 - Turns the plugins on in `community-plugins.json`. Restart Obsidian afterwards, and make sure Restricted mode is off.
 
-To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plugins/`.
+To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plugins/`, naming each folder after the `id` in its `manifest.json`.
 
 ## habit-calendar block format
 

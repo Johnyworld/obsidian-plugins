@@ -8,7 +8,10 @@
 #   export OBSIDIAN_VAULTS="$HOME/Documents/Vault A,$HOME/Documents/Vault B"
 #
 # - main.js / manifest.json / styles.css 만 덮어쓰고, 플러그인 설정(data.json)은 그대로 둡니다.
-# - 볼트의 플러그인 폴더가 이 레포를 가리키는 심볼릭 링크면 건드리지 않습니다.
+# - 볼트의 플러그인 폴더가 심볼릭 링크면 링크만 지우고 실제 폴더로 바꿉니다 (링크 안의 data.json 은 옮겨 옴).
+#   링크는 볼트를 동기화해도 아이폰 등 다른 기기로 넘어가지 않기 때문입니다.
+# - 볼트의 폴더 이름은 manifest.json 의 id 입니다. 스토어에 같은 id 의 다른 플러그인이 있으면 업데이트 때
+#   그쪽 파일로 덮어써지므로 겹치는 것은 rotein- 을 붙였습니다. 옛 이름으로 설치된 것은 정리합니다.
 # - 설치한 플러그인을 커뮤니티 플러그인 목록(community-plugins.json)에 켜 둡니다.
 
 set -euo pipefail
@@ -35,6 +38,31 @@ manifest_version() {
 }
 
 # 볼트 하나에 설치. 실패하면 1 반환
+manifest_field() {
+  sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$1" 2>/dev/null | head -1
+}
+
+# id 를 바꾸기 전 이름(레포 폴더 이름)으로 설치된 것을 정리. 설정(data.json)은 새 폴더로 옮김.
+# 스토어에 같은 id 의 다른 플러그인이 있을 수 있어, 제작자가 rotein 인 것만 지움
+remove_legacy() {
+  local legacy="$1" dest="$2" f
+  [ -f "$legacy/manifest.json" ] || return 0
+  if [ "$(manifest_field "$legacy/manifest.json" author)" != "rotein" ]; then
+    echo "  = $(basename "$legacy") 는 다른 제작자의 플러그인이라 그대로 둡니다."
+    return 0
+  fi
+  if [ -f "$legacy/data.json" ] && [ ! -f "$dest/data.json" ]; then
+    cp "$legacy/data.json" "$dest/data.json" || return 1
+  fi
+  if [ -L "$legacy" ]; then
+    rm "$legacy"
+  else
+    for f in "${FILES[@]}" data.json; do rm -f "$legacy/$f"; done
+    rmdir "$legacy" 2>/dev/null || echo "  ⚠ $legacy 에 다른 파일이 있어 폴더는 남겨 둡니다."
+  fi
+  echo "  ↻ 옛 이름 $(basename "$legacy") → $(basename "$dest")"
+}
+
 install_to_vault() {
   local vault="$1"
   echo
@@ -52,18 +80,25 @@ install_to_vault() {
   local dest_root="$vault/.obsidian/plugins"
   mkdir -p "$dest_root"
 
-  local p src dest version old f
+  local p id src dest version old f tmp ids=() renames=()
   for p in "${PLUGINS[@]}"; do
     src="$REPO_DIR/$p"
-    dest="$dest_root/$p"
+    id="$(manifest_field "$src/manifest.json" id)"   # 볼트의 폴더 이름은 플러그인 id 를 따름
+    dest="$dest_root/$id"
+    ids+=("$id")
     version="$(manifest_version "$src/manifest.json")"
 
     if [ -L "$dest" ]; then
-      if [ "$(cd "$dest" 2>/dev/null && pwd -P)" = "$(cd "$src" && pwd -P)" ]; then
-        echo "  = $p $version (이 레포에 링크돼 있음 — 건너뜀)"
-        continue
+      # 임시 폴더에 설정을 먼저 복사한 뒤 링크와 바꿈 (링크가 가리키던 원본은 그대로)
+      tmp="$(mktemp -d "$dest_root/.$id.XXXXXX")" || return 1
+      chmod 755 "$tmp"
+      if [ -f "$dest/data.json" ] && ! cp "$dest/data.json" "$tmp/data.json"; then
+        rm -rf "$tmp"
+        echo "  ✗ $p 설정을 복사하지 못해 링크를 그대로 둡니다." >&2
+        return 1
       fi
-      rm "$dest"   # 다른 곳을 가리키는 링크는 실제 폴더로 바꿈
+      rm "$dest" && mv "$tmp" "$dest" || return 1
+      echo "  ↻ $p 심볼릭 링크를 실제 폴더로 바꿈"
     fi
 
     old=""
@@ -74,19 +109,26 @@ install_to_vault() {
       [ -f "$src/$f" ] && cp "$src/$f" "$dest/$f"
     done
 
+    if [ "$id" != "$p" ]; then
+      remove_legacy "$dest_root/$p" "$dest" || return 1
+      [ -e "$dest_root/$p" ] || renames+=("$p=$id")
+    fi
+
     if [ -n "$old" ]; then
-      echo "  ✓ $p $old → $version (덮어씀)"
+      echo "  ✓ $id $old → $version (덮어씀)"
     else
-      echo "  ✓ $p $version (새로 설치)"
+      echo "  ✓ $id $version (새로 설치)"
     fi
   done
 
   # 커뮤니티 플러그인 목록에 켜기
   local cp_json="$vault/.obsidian/community-plugins.json"
   if command -v python3 >/dev/null 2>&1; then
-    python3 - "$cp_json" "${PLUGINS[@]}" <<'PY'
+    python3 - "$cp_json" "${ids[@]}" ${renames[@]+"${renames[@]}"} <<'PY'
 import json, os, sys
-path, ids = sys.argv[1], sys.argv[2:]
+path, args = sys.argv[1], sys.argv[2:]
+ids = [a for a in args if "=" not in a]
+renames = dict(a.split("=") for a in args if "=" in a)
 cur = []
 if os.path.exists(path):
     try:
@@ -95,12 +137,15 @@ if os.path.exists(path):
     except ValueError:
         print(f"  ⚠ {path} 를 읽지 못해 플러그인 켜기를 건너뜁니다.")
         sys.exit(0)
+before = cur
+cur = list(dict.fromkeys(renames.get(i, i) for i in cur))  # 옛 이름은 새 이름으로
 added = [i for i in ids if i not in cur]
-if added:
+if added or cur != before:
     with open(path, "w", encoding="utf-8") as f:
         json.dump(cur + added, f, indent=2, ensure_ascii=False)
         f.write("\n")
-    print("  ✓ 켜 둔 플러그인: " + ", ".join(added))
+    if added:
+        print("  ✓ 켜 둔 플러그인: " + ", ".join(added))
 PY
   else
     echo "  ⚠ python3 가 없어 플러그인을 켜지 못했습니다. 설정 → 커뮤니티 플러그인에서 직접 켜 주세요."

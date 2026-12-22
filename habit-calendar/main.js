@@ -5,6 +5,10 @@ const PALETTE = ["#e5484d", "#3b82f6", "#30a46c", "#f5a524", "#8e4ec6", "#12a594
 const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
 const DOW_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
 const ALL = "__all__";
+const VIEW_ALIAS = {
+  calendar: "calendar", heatmap: "heatmap", habits: "habits",
+  달력: "calendar", 히트맵: "heatmap", 습관별: "habits",
+};
 
 // ─────────────────────────────── 날짜 유틸
 const pad = (n) => String(n).padStart(2, "0");
@@ -27,6 +31,7 @@ function validDate(y, m, d) {
 //   week-start: 일
 //   명상 #3b82f6 hidden:      ← 숨긴 습관 (전체보기에서 빠짐)
 //   view: heatmap             ← 히트맵 보기로 열기 (없으면 달력)
+//   view: habits              ← 습관별 보기로 열기 (줄 = 습관, 칸 = 날짜)
 const HABIT_RE = /^([^:]+?)(?:\s+(#[0-9a-fA-F]{3,8}))?(?:\s+(hidden))?\s*:\s*(.*)$/;
 const MONTH_RE = /^\s*(\d{4})-(\d{1,2})\s*:\s*(.*)$/;
 const FULL_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
@@ -67,9 +72,9 @@ function parseSource(source) {
       data.weekStartRaw = ws[1];
       continue;
     }
-    const vw = /^\s*view\s*:\s*(calendar|heatmap|달력|히트맵)\s*$/i.exec(line);
+    const vw = /^\s*view\s*:\s*(calendar|heatmap|habits|달력|히트맵|습관별)\s*$/i.exec(line);
     if (vw) {
-      data.view = /^(heatmap|히트맵)$/i.test(vw[1]) ? "heatmap" : "calendar";
+      data.view = VIEW_ALIAS[vw[1].toLowerCase()];
       continue;
     }
     if (cur && (MONTH_RE.test(line) || /^\s+/.test(line))) {
@@ -100,7 +105,7 @@ function recolor(data) {
 function serialize(data) {
   const out = [];
   if (data.weekStartRaw) out.push(`week-start: ${data.weekStartRaw}`);
-  if (data.view === "heatmap") out.push("view: heatmap");
+  if (data.view !== "calendar") out.push(`view: ${data.view}`);
   for (const h of data.habits) {
     out.push(`${h.name}${h.color ? " " + h.color : ""}${h.hidden ? " hidden" : ""}:`);
     const byMonth = new Map();
@@ -199,6 +204,48 @@ function heatRange(year, weekStart, weeks) {
   return { year, from, to, today, label, fromKey: dateKey(from), toKey: dateKey(to) };
 }
 
+// ─────────────────────────────── 습관별 보기 공통 (한 줄 = 습관, 한 칸 = 하루)
+const ROWS_CELL = 12; // styles.css .habit-rows-grid 의 --habit-heat-cell 과 같게
+const ROWS_MIN_DAYS = 14;
+const ROWS_DEFAULT_DAYS = 40; // 아직 폭을 모를 때
+const rowsLabelWidth = (width) => (width < 420 ? 92 : 128); // 왼쪽 습관 목록 폭
+
+// '최근' 보기: 블록 안쪽 폭에 들어가는 날 수
+function rowsDaysFor(width) {
+  return Math.max(ROWS_MIN_DAYS, Math.floor((width - rowsLabelWidth(width)) / (ROWS_CELL + HEAT_GAP)));
+}
+
+// 히트맵 기간과 같되, 최근은 days일
+function rowsRange(year, days) {
+  const range = heatRange(year, 0, 1);
+  const { today } = range;
+  if (year == null) range.from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1);
+  return { ...range, fromKey: dateKey(range.from) };
+}
+
+// 가로 스크롤 첫 위치. 연도 보기에서 오늘이 있으면 오늘 칸이 오른쪽 끝에 딱 맞게, 아니면 기간의 끝
+// 체크해서 다시 그려질 때는 보던 자리를 유지 (다른 보기·기간으로 넘어가면 다시 첫 위치)
+function initScroll(scroll, state, view, year) {
+  const id = `${view}:${year}`;
+  const so = new ResizeObserver(() => {
+    if (!scroll.clientWidth) return; // 아직 화면에 안 붙음
+    so.disconnect();
+    const today = scroll.querySelector(".habit-heat-cell.is-today");
+    if (year != null && state.scroll?.id === id) scroll.scrollLeft = state.scroll.left;
+    else if (year != null && today) {
+      // 오른쪽 여유(padding)만큼 안쪽이 블록의 실제 끝. 연초라 스크롤이 모자라면 맨 앞(0)에 머묾
+      const edge = scroll.getBoundingClientRect().right - parseFloat(getComputedStyle(scroll).paddingRight || 0);
+      scroll.scrollLeft += today.getBoundingClientRect().right - edge;
+    } else scroll.scrollLeft = scroll.scrollWidth;
+    state.keepScroll = () => {
+      if (scroll.isConnected) state.scroll = { id, left: scroll.scrollLeft };
+    };
+    state.keepScroll();
+    scroll.addEventListener("scroll", state.keepScroll);
+  });
+  so.observe(scroll);
+}
+
 // 마우스로 끌어서 가로 스크롤 (5px 넘게 움직여야 끌기로 봄 → 그보다 짧으면 평소 클릭)
 // 터치는 브라우저 기본 스크롤을 그대로 씀
 const DRAG_SCROLL_PX = 5;
@@ -240,7 +287,7 @@ function dragToScroll(scroll) {
 
 // 기간의 잔디 격자를 그림. decorate(cell, k, date)로 칸을 꾸밈
 // 기간 밖 칸은 자리만 차지하고, 오늘 이후 칸은 빈 칸(클릭 안 됨)
-function buildHeatGrid(parent, weekStart, range, decorate) {
+function buildHeatGrid(parent, weekStart, range, state, decorate) {
   const { from, to, today } = range;
   const tKey = todayKey();
   const lead = (from.getDay() - weekStart + 7) % 7;
@@ -293,9 +340,7 @@ function buildHeatGrid(parent, weekStart, range, decorate) {
       decorate(cell, k, d);
     }
   }
-  // 오늘이 들어 있는 기간이면 오늘 쪽(오른쪽)이 보이게
-  // 연도 보기는 폭이 모자라면 가로 스크롤: 기본은 끝(12월) 쪽
-  requestAnimationFrame(() => (scroll.scrollLeft = scroll.scrollWidth));
+  initScroll(scroll, state, "heatmap", range.year);
   dragToScroll(scroll);
   return grid;
 }
@@ -322,9 +367,12 @@ function render(plugin, el, source, ctx) {
     const w = innerWidth();
     if (w <= 0) return;
     const weeks = heatWeeksFor(w);
-    if (weeks === state.heatWeeks) return;
+    const days = rowsDaysFor(w);
+    const changed =
+      (data.view === "heatmap" && weeks !== state.heatWeeks) || (data.view === "habits" && days !== state.rowsDays);
     state.heatWeeks = weeks;
-    if (data.view === "heatmap" && state.heatYear == null) draw();
+    state.rowsDays = days;
+    if (changed && state.heatYear == null) draw();
   });
   ro.observe(root);
   // 라이브 프리뷰에서 클릭 시 소스 편집으로 전환되지 않도록
@@ -341,20 +389,28 @@ function render(plugin, el, source, ctx) {
   };
 
   function draw() {
+    state.keepScroll?.();
     root.empty();
     const heat = data.view === "heatmap";
-    root.toggleClass("is-heatmap", heat);
+    const rows = data.view === "habits";
+    const byYear = heat || rows; // 기간을 '최근'·연도로 넘기는 보기 (달력은 달)
+    root.toggleClass("is-heatmap", byYear);
     const { y, m } = state;
-    const single = state.filter === ALL ? null : data.habits.find((h) => h.name === state.filter);
+    const single = rows || state.filter === ALL ? null : data.habits.find((h) => h.name === state.filter);
     const visible = data.habits.filter((h) => !h.hidden); // 전체보기에 나오는 습관
-    // 칩·통계 숫자: 달력은 보고 있는 달, 히트맵은 보고 있는 기간
+    // 칩·통계 숫자: 달력은 보고 있는 달, 나머지는 보고 있는 기간
     const ymPrefix = `${y}-${pad(m + 1)}-`;
-    // '최근' 주 수: 지금 폭으로 계산 (아직 화면에 안 붙었으면 지난 값, 없으면 최대)
+    // '최근' 길이: 지금 폭으로 계산 (아직 화면에 안 붙었으면 지난 값, 없으면 최대)
     const w = innerWidth();
-    if (w > 0) state.heatWeeks = heatWeeksFor(w);
-    const range = heatRange(state.heatYear ?? null, data.weekStart, state.heatWeeks ?? HEAT_MAX_WEEKS);
+    if (w > 0) {
+      state.heatWeeks = heatWeeksFor(w);
+      state.rowsDays = rowsDaysFor(w);
+    }
+    const range = rows
+      ? rowsRange(state.heatYear ?? null, state.rowsDays ?? ROWS_DEFAULT_DAYS)
+      : heatRange(state.heatYear ?? null, data.weekStart, state.heatWeeks ?? HEAT_MAX_WEEKS);
     const periodCount = (h) =>
-      heat
+      byYear
         ? [...h.dates].filter((k) => k >= range.fromKey && k <= range.toKey).length
         : [...h.dates].filter((k) => k.startsWith(ymPrefix)).length;
 
@@ -367,7 +423,7 @@ function render(plugin, el, source, ctx) {
       b.addEventListener("click", fn);
       return b;
     };
-    if (heat) {
+    if (byYear) {
       // 이전 연도들 < 올해 < 최근 (기록이 있는 가장 이른 해까지)
       const thisYear = now.getFullYear();
       let minYear = thisYear;
@@ -407,15 +463,16 @@ function render(plugin, el, source, ctx) {
     }
 
     const right = head.createDiv({ cls: "habit-cal-right" });
-    // 달력 | 히트맵 전환 (블록에 `view: heatmap` 으로 저장돼 다음에 열어도 유지)
+    // 달력 | 히트맵 | 습관별 전환 (블록에 `view: heatmap` 처럼 저장돼 다음에 열어도 유지)
     const seg = right.createDiv({ cls: "habit-cal-seg" });
     for (const [v, icon, label] of [
       ["calendar", "calendar-days", "달력"],
       ["heatmap", "layout-grid", "히트맵"],
+      ["habits", "list", "습관별"],
     ]) {
       const b = seg.createEl("button", { cls: "habit-cal-seg-btn clickable-icon", attr: { "aria-label": label } });
       setIcon(b, icon);
-      const on = (data.view === "heatmap") === (v === "heatmap");
+      const on = data.view === v;
       b.toggleClass("is-active", on);
       b.setAttribute("aria-pressed", String(on));
       b.addEventListener("click", () => {
@@ -444,6 +501,12 @@ function render(plugin, el, source, ctx) {
 
     if (!data.habits.length) {
       root.createDiv({ cls: "habit-cal-empty", text: "습관이 없어요. 블록 안에 `운동하기:` 처럼 한 줄씩 적어주세요." });
+      return;
+    }
+    // 습관별 보기는 왼쪽 목록이 칩을 대신함
+    if (rows) {
+      if (visible.length) drawRows(visible, range, periodCount);
+      else root.createDiv({ cls: "habit-cal-empty", text: "모든 습관을 숨겼어요. 달력이나 히트맵 보기에서 숨긴 습관을 고를 수 있어요." });
       return;
     }
     // ── 습관 칩: 라디오처럼 하나를 고름 ([전체] 또는 습관 하나)
@@ -666,7 +729,7 @@ function render(plugin, el, source, ctx) {
     for (const h of visible)
       for (const k of h.dates) if (k >= range.fromKey && k <= range.toKey) perDay.set(k, (perDay.get(k) ?? 0) + 1);
     const max = Math.max(1, ...perDay.values());
-    const grid = buildHeatGrid(wrap, data.weekStart, range, (cell, k, d) => {
+    const grid = buildHeatGrid(wrap, data.weekStart, range, state, (cell, k, d) => {
       const date = `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW_NAMES[d.getDay()]})`;
       if (single) {
         if (single.dates.has(k)) cell.addClass("is-done");
@@ -694,6 +757,76 @@ function render(plugin, el, source, ctx) {
         onDayClick(cell, k, `${mm}월 ${dd}일`, single);
       });
     }
+  }
+
+  // ── 습관별: 줄 = 습관(기간 안에서 많이 한 순), 칸 = 날짜. 한 날은 습관 색으로 칠함
+  function drawRows(visible, range, periodCount) {
+    const list = visible.map((h) => ({ h, n: periodCount(h) })).sort((a, b) => b.n - a.n); // 같으면 원래 순서
+    const { from, to } = range;
+    const days = [];
+    for (let d = from; d <= to; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) days.push(d);
+    const tKey = todayKey();
+
+    const scroll = root.createDiv({ cls: "habit-heat-scroll habit-rows-scroll" });
+    const grid = scroll.createDiv({ cls: "habit-heat-grid habit-rows-grid" });
+    grid.style.setProperty("--habit-rows-days", String(days.length));
+    grid.style.setProperty("--habit-rows-label", `${rowsLabelWidth(innerWidth() || Infinity)}px`);
+    grid.createDiv({ cls: "habit-rows-corner" });
+
+    // 날짜 축: 첫 줄은 월(1일 위), 둘째 줄은 한 주가 시작하는 날의 일
+    const firsts = days.flatMap((d, i) => (d.getDate() === 1 ? [i] : []));
+    if (!firsts.length || firsts[0] >= 3) firsts.unshift(0);
+    for (const i of firsts) {
+      const d = days[i];
+      const text = range.year == null && d.getMonth() === 0 && d.getDate() === 1 ? `${d.getFullYear()}` : `${d.getMonth() + 1}월`;
+      grid.createDiv({ cls: "habit-heat-month", text }).style.gridColumn = String(i + 2);
+    }
+    days.forEach((d, i) => {
+      if (d.getDay() !== data.weekStart) return;
+      grid.createDiv({ cls: "habit-rows-day", text: String(d.getDate()) }).style.gridColumn = String(i + 2);
+    });
+
+    list.forEach(({ h, n }, r) => {
+      const row = String(r + 3);
+      const lb = grid.createDiv({ cls: "habit-rows-label" });
+      lb.style.gridRow = row;
+      lb.createSpan({ cls: "habit-cal-dot" }).style.background = h.dot;
+      lb.createSpan({ cls: "habit-rows-name", text: h.name });
+      lb.createSpan({ cls: "habit-cal-legend-count", text: String(n) });
+      if (editable) {
+        lb.addClass("is-clickable");
+        lb.setAttribute("aria-label", `${h.name} 수정`);
+        lb.addEventListener("click", () => openEdit(h));
+      }
+      days.forEach((d, i) => {
+        const k = dateKey(d);
+        const cell = grid.createDiv({ cls: "habit-heat-cell" });
+        cell.style.gridRow = row;
+        cell.style.gridColumn = String(i + 2);
+        if (k > tKey) {
+          cell.addClass("is-upcoming");
+          return;
+        }
+        cell.dataset.k = k;
+        cell.dataset.row = String(r);
+        cell.setAttribute("aria-label", `${h.name} · ${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW_NAMES[d.getDay()]})`);
+        if (k === tKey) cell.addClass("is-today");
+        if (h.dates.has(k)) {
+          cell.addClass("is-done");
+          cell.style.setProperty("--habit-cal-color", h.dot);
+        }
+        if (editable) cell.addClass("is-clickable");
+      });
+    });
+    if (editable) {
+      grid.addEventListener("click", (e) => {
+        const cell = e.target.closest?.(".habit-heat-cell[data-k]");
+        if (cell) toggle(list[+cell.dataset.row].h, cell.dataset.k);
+      });
+    }
+
+    initScroll(scroll, state, "habits", range.year);
+    dragToScroll(scroll);
   }
 
   // 여러 습관 체크 팝오버: 체크할 때마다 바로 반영, 닫을 때 한 번만 저장

@@ -129,6 +129,10 @@
 .is-mobile .rdash button.rdash-tab {
   padding: 8px 0;
 }
+/* 터치 영역만큼 위로 당겨 카드 위 여백이 넓어 보이지 않게 */
+.is-mobile .rdash-tabs {
+  margin-top: -8px;
+}
 .rdash .is-paused .rdash-link:not(:hover) {
   color: var(--text-muted);
 }

@@ -106,6 +106,16 @@ const proteinText = (v) => `(단 ${v.protein == null ? "?" : `${fmt(v.protein)}g
 // 칼로리 중 단백질이 차지하는 비율 (단백질 1g = 4kcal). 모르거나 0kcal 이면 빈칸
 const proteinShare = (v) => (v.protein == null || !(v.kcal > 0) ? "" : `${Math.round((v.protein * 4 * 100) / v.kcal)}%`);
 const amountsText = (v) => `${fmt(v.kcal)}kcal ${proteinText(v)}`;
+// 하루 목록의 글자 조각들. 좁은 화면에서는 "wide" 조각을 숨겨 한 줄로 보임: 300kcal (단 10g) → 300(10)
+const wideText = (parent, text) => parent.createSpan({ cls: "k-cals-wide", text });
+function proteinSpans(parent, v) {
+  wideText(parent, "kcal ");
+  parent.createSpan({ text: "(" });
+  wideText(parent, "단 ");
+  parent.createSpan({ text: v.protein == null ? "?" : fmt(v.protein) });
+  if (v.protein != null) wideText(parent, "g");
+  parent.createSpan({ text: ")" });
+}
 // 예전 형식의 기록을 id 로 바꿈. 이름·단위·kcal 가 음식 목록과 모두 같을 때만 (값이 달라지지 않게)
 // 화면에서 고치는 중인 기록도 함께 바뀌도록 객체를 새로 만들지 않고 고침
 function shorten(data, foods) {
@@ -1223,10 +1233,10 @@ function render(plugin, el, source, ctx) {
       }
       const v = views[i];
       row.toggleClass("is-raw", !!v.missing);
-      row.createSpan({ cls: "k-cals-row-name", text: v.name });
+      row.createSpan({ cls: "k-cals-row-name", text: v.name, attr: { title: v.name } });
       let current = v; // 수량을 고치는 동안에는 미리보기 값
       const updates = [];
-      if (!editable) row.createSpan({ cls: "k-cals-row-amount", text: `${e.amount}${v.unit}` });
+      if (!editable) wideText(row.createSpan({ cls: "k-cals-row-amount", text: String(e.amount) }), v.unit);
       else {
         amountInput(row, key, i, e, v, (next) => {
           current = next;
@@ -1236,8 +1246,11 @@ function render(plugin, el, source, ctx) {
         });
       }
       const values = row.createSpan({ cls: "k-cals-row-kcal" });
-      if (!editable || v.missing) values.setText(v.missing && e.kcal == null ? "?" : amountsText(v));
-      else {
+      if (v.missing && e.kcal == null) values.setText("?");
+      else if (!editable || v.missing) {
+        values.createSpan({ text: fmt(v.kcal) });
+        proteinSpans(values, v);
+      } else {
         let share = null;
         const showShare = () => share?.setText(proteinShare(views[i]));
         const preview = (patch) => {
@@ -1248,10 +1261,13 @@ function render(plugin, el, source, ctx) {
         // 음식 목록에 없는 예전 형식의 기록은 단백질을 적을 곳이 없음
         const hasFood = e.id != null || foods.some((f) => f.id != null && f.name === e.name && f.unit === e.unit);
         updates.push(valueInput(values, key, i, e, v, "kcal", preview));
-        values.createSpan({ text: hasFood ? "kcal (단" : `kcal ${proteinText(v)}` });
-        if (hasFood) {
+        if (!hasFood) proteinSpans(values, v);
+        else {
+          wideText(values, "kcal ");
+          values.createSpan({ text: "(" });
+          wideText(values, "단");
           updates.push(valueInput(values, key, i, e, v, "protein", preview));
-          values.createSpan({ text: "g" });
+          wideText(values, "g");
           share = values.createSpan({ cls: "k-cals-row-share", attr: { "aria-label": "칼로리 중 단백질 비율" } });
           values.createSpan({ text: ")" });
           showShare();

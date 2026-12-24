@@ -463,60 +463,43 @@ div.k-cals-row-amount {
 .k-cals-unit {
   min-width: 2.6em;
 }
-/* 좁으면 이름·kcal 아래에 수량을 둠 */
-@container (max-width: 460px) {
-  .k-cals .k-cals-row {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-  .k-cals-row-name {
-    flex-basis: 48px;
-  }
-  .k-cals-row div.k-cals-row-amount {
-    order: 1; /* 삭제 버튼 다음 줄 */
-    flex-basis: 100%;
-    padding-left: 24px;
-  }
+/* 표처럼: 열 너비를 목록 전체가 함께 써서, 값의 길이가 달라도 수량·단위·kcal 의 자리가 줄마다 같음 */
+.k-cals-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; /* 손잡이, 이름, 수량, 단위, kcal, 삭제 */
+  column-gap: 10px;
 }
-/* 넓으면 표처럼: 열 너비를 목록 전체가 함께 써서, 값의 길이가 달라도 수량·단위·kcal 의 자리가 줄마다 같음 */
-@container (min-width: 460.01px) {
-  .k-cals-list {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; /* 손잡이, 이름, 수량, 단위, kcal, 삭제 */
-    column-gap: 10px;
-  }
-  .k-cals-list > * {
-    grid-column: 1 / -1;
-  }
-  .k-cals .k-cals-row {
-    display: grid;
-    grid-template-columns: subgrid;
-  }
-  .k-cals-row > .k-cals-grip {
-    grid-column: 1;
-  }
-  .k-cals-row > .k-cals-row-name {
-    grid-column: 2;
-  }
-  .k-cals-row > .k-cals-row-amount {
-    grid-column: 3 / span 2;
-    text-align: right;
-  }
-  .k-cals-row > div.k-cals-row-amount {
-    display: grid;
-    grid-template-columns: subgrid;
-    column-gap: 4px;
-    text-align: left;
-  }
-  .k-cals-stepper {
-    justify-self: end;
-  }
-  .k-cals-row > .k-cals-row-kcal {
-    grid-column: 5;
-  }
-  .k-cals-row > .k-cals-del {
-    grid-column: 6;
-  }
+.k-cals-list > * {
+  grid-column: 1 / -1;
+}
+.k-cals .k-cals-row {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+.k-cals-row > .k-cals-grip {
+  grid-column: 1;
+}
+.k-cals-row > .k-cals-row-name {
+  grid-column: 2;
+}
+.k-cals-row > .k-cals-row-amount {
+  grid-column: 3 / span 2;
+  text-align: right;
+}
+.k-cals-row > div.k-cals-row-amount {
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: 4px;
+  text-align: left;
+}
+.k-cals-stepper {
+  justify-self: end;
+}
+.k-cals-row > .k-cals-row-kcal {
+  grid-column: 5;
+}
+.k-cals-row > .k-cals-del {
+  grid-column: 6;
 }
 /* 순서 손잡이 */
 .k-cals .k-cals-grip {
@@ -725,4 +708,56 @@ div.k-cals-row-amount {
 .is-mobile .k-cals .k-cals-del {
   width: 36px;
   height: 40px;
+}
+
+/* ───────── 좁은 화면의 하루 목록: 한 줄에 `이름  ‹ 1 ›  300(10)  ×`
+   열 너비를 함께 쓰면 가장 긴 값이 모든 줄의 이름을 좁히므로, 줄마다 따로 배치하고 흔한 길이까지만 min-width 로 자리를 맞춤 */
+@container (max-width: 460px) {
+  .k-cals-wide,
+  .k-cals-unit,
+  .k-cals-row-share {
+    display: none;
+  }
+  .k-cals-list {
+    display: block;
+  }
+  .k-cals .k-cals-row {
+    display: flex;
+    gap: 4px;
+  }
+  .k-cals-row > div.k-cals-row-amount {
+    display: flex;
+  }
+  /* 긴 이름은 … 으로 줄임 */
+  .k-cals-row-name:not(:last-child) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .k-cals-row-kcal {
+    min-width: 70px;
+  }
+  .k-cals-row .k-cals-ghost {
+    min-width: calc(1ch + 4px);
+    padding: 0 2px;
+  }
+  .k-cals-row .k-cals-ghost-box::after {
+    padding: 0 2px;
+  }
+  .k-cals .k-cals-row .k-cals-grip,
+  .is-mobile .k-cals .k-cals-row .k-cals-grip {
+    width: 20px;
+    margin-right: 0;
+  }
+  .is-mobile .k-cals .k-cals-row .k-cals-stepper .k-cals-btn {
+    width: 28px;
+  }
+  .is-mobile .k-cals .k-cals-row .k-cals-del {
+    width: 30px;
+    margin-left: 0;
+  }
+  /* '삭제' 글자가 두 줄이 되지 않게 */
+  .k-cals .k-cals-row .k-cals-del.is-armed {
+    white-space: nowrap;
+  }
 }

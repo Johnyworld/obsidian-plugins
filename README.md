@@ -10,6 +10,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [folder-mount](folder-mount) | Mounts folders outside the vault as symlinks under `Mounts/`, so you can browse and edit them in Obsidian without making them vaults. Desktop only. |
 | [csv-editor](csv-editor) | Opens `.csv` and `.tsv` files as an editable table that looks like a Bases table view. |
 | [fold-toggle](fold-toggle) | One button in the note header (and a command) that folds or unfolds all headings and lists. |
+| [k-cals](k-cals) | Food log in a ` ```k-cals ` block: each day's total calories in weekly columns, and a day view to add what you ate. Foods live in a CSV file. Works on mobile. |
 
 ## Install
 
@@ -115,6 +116,41 @@ Click the button at the top right of a note, or run the command `모두 접기/�
 - Nothing visible is open → unfolds everything.
 - Works in Live Preview, source mode and reading view. Properties are not counted.
 - Follows "Fold heading" and "Fold indent" in Settings → Editor.
+
+## k-cals
+
+Put an empty block in a note. Records are written into the block.
+
+````
+```k-cals
+week-start: 일
+foods: k-cals/foods.csv
+2026-12-24: 33 1, 84 200
+```
+````
+
+- **Columns:** one column per week, one row per weekday, each cell the day's total kcal (blank if nothing is recorded). Hover a cell for its date. It opens at `최근`: as many recent weeks as fit the block's width. `<` goes to this calendar year, then earlier years down to the first year with records; `>` comes back. A year that doesn't fit scrolls or drags sideways. Click a day to open it; `←` goes back.
+- **Quick record:** `+ 기록` at the top right adds a food to today without leaving the columns. Click today's cell to change the amount.
+- **Day view:** `+ 추가` searches the food list (recently eaten foods first). Clicking a food, or moving to it with `↑` / `↓` and pressing `Enter`, adds it right away: `100` for foods measured in `g` / `ml`, `1` for the rest. Change the amount directly in the list with `‹` / `›` (by 10 for `g` / `ml`, by 1 for the rest) or by typing (`Enter` or leaving the field saves, `Esc` cancels). Press `×` twice to delete. Drag the handle on the left (or focus it and press `↑` / `↓`) to reorder.
+- **One line per day,** each record as `id amount`, separated by commas. The name, unit and kcal come from the food list, so editing a food's kcal also changes past days. A record whose id is not in the list is kept but not counted.
+- The older form (one record per line, `물냉면 1그릇 385kcal`) still works. The next save turns them into ids if the name, unit and kcal match the food list.
+- `week-start` (default Monday) and `foods` (default `k-cals/foods.csv`) are optional. Lines the plugin can't read are kept as they are and left out of the total.
+
+### Food list
+
+The first `+ 기록` or `+ 추가` creates `k-cals/foods.csv` with 225 common Korean foods. An existing file is never replaced; only missing ids are added. Edit it by hand (or with csv-editor), or add a food from the search window with `새로 등록`.
+
+```csv
+id,음식,분류,기준량,단위,kcal
+33,물냉면,면,1,그릇,385
+84,삼겹살(생),고기,100,g,392
+```
+
+- `id` links records to foods, so don't change it. Leave it empty for a food you add by hand; it is filled in the next time you press `+ 기록` or `+ 추가`. Don't reuse the id of a deleted food.
+- `kcal` is for `기준량` + `단위`. With the unit `g` or `ml` you enter an amount; with any other unit you enter a count.
+- Values are estimates. They come from the Korean Ministry of Food and Drug Safety's open data ([dishes](https://www.data.go.kr/data/15100070/standard.do), [raw ingredients](https://www.data.go.kr/data/15100065/standard.do), [processed foods](https://www.data.go.kr/data/15100066/standard.do)). Alcohol and cola come from news articles and a calorie database. The weight of one piece or serving (an apple, a slice of pizza, a dumpling) is approximate.
+- `(생)` means raw weight, `(구운 것)` / `(익힌 것)` cooked weight.
+- With Obsidian Sync, turn on syncing of all other file types so the CSV reaches your phone.
 
 ## Notes
 

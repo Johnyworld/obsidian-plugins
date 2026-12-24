@@ -1,0 +1,495 @@
+.k-cals {
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  font-size: var(--font-ui-small);
+}
+/* 라이브 프리뷰: 블록 hover 시 생기는 아웃라인 제거 */
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.k-cals),
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.k-cals):hover {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* ───────── 헤더 */
+.k-cals button,
+.k-cals-modal button {
+  cursor: pointer;
+}
+.k-cals button:disabled,
+.k-cals-modal button:disabled {
+  cursor: default;
+}
+.k-cals-head {
+  padding-right: 26px; /* 라이브 프리뷰의 코드 보기 </> 버튼 자리 */
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  margin-bottom: 6px;
+}
+.k-cals-title {
+  min-width: 56px;
+  text-align: center;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+.k-cals-title.is-day {
+  padding-left: 4px;
+  text-align: left;
+}
+.k-cals-btn {
+  padding: 4px;
+}
+.k-cals-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.k-cals .k-cals-record {
+  flex: none;
+  height: 26px;
+  margin-left: auto;
+  padding: 0 10px;
+  font-size: var(--font-ui-smaller);
+  background-color: var(--background-modifier-form-field); /* habit-calendar 의 새 습관 버튼과 같은 색 */
+}
+.k-cals .k-cals-record:hover {
+  background-color: color-mix(in srgb, var(--background-modifier-form-field) 85%, black);
+}
+.k-cals-btn.is-invisible {
+  visibility: hidden;
+}
+
+/* ───────── 컬럼뷰: 한 열 = 한 주, 한 줄 = 요일 */
+.k-cals-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none; /* 스크롤바 숨김 (트랙패드·터치·끌기로 스크롤) */
+}
+.k-cals-scroll::-webkit-scrollbar {
+  display: none;
+}
+.k-cals-scroll.is-panning,
+.k-cals-scroll.is-panning * {
+  cursor: grabbing !important;
+}
+.k-cals-grid {
+  display: flex;
+  gap: 3px;
+  width: max-content;
+  font-size: calc(var(--font-ui-small) - 2px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* 요일은 스크롤해도 왼쪽에 고정 */
+.k-cals-dows {
+  position: sticky;
+  left: -1px; /* 소수점 위치에서 왼쪽 끝에 칸이 비치지 않게 */
+  z-index: 1;
+  flex: none;
+  box-sizing: border-box;
+  width: 25px;
+  margin-left: -1px;
+  padding-left: 1px;
+  background: var(--background-primary);
+}
+.k-cals-dows,
+.k-cals-week {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.k-cals-week {
+  min-width: 34px; /* 네 자리 숫자가 든 열도 너비가 같게 */
+}
+.k-cals-month {
+  width: 0; /* 글자 폭이 열 너비를 키우지 않게 */
+  height: 14px;
+  overflow: visible;
+  white-space: nowrap;
+  font-size: calc(var(--font-ui-smaller) - 2px);
+  line-height: 14px;
+  color: var(--text-faint);
+}
+.k-cals-dow,
+.k-cals-cell {
+  display: flex;
+  align-items: center;
+  height: 16px;
+}
+.k-cals-dow {
+  font-size: calc(var(--font-ui-smaller) - 2px);
+  color: var(--text-faint);
+}
+/* 회색 네모 칸 안에 그날 총 칼로리 */
+.k-cals-cell {
+  box-sizing: border-box;
+  justify-content: center;
+  padding: 0 1px;
+  line-height: 1;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text-normal) 8%, transparent);
+  color: var(--text-normal);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* 기록이 없는 날 (앞날 포함) */
+.k-cals-cell.is-empty {
+  background: color-mix(in srgb, var(--text-normal) 4%, transparent);
+}
+.k-cals-cell.is-outside {
+  visibility: hidden;
+}
+.k-cals-cell.is-today {
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+.k-cals-cell:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: -2px;
+}
+.k-cals-cell:active {
+  background: color-mix(in srgb, var(--text-normal) 16%, transparent);
+}
+
+/* ───────── Day 뷰 */
+.k-cals-total {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 4px 4px 10px;
+  color: var(--text-muted);
+}
+.k-cals-total-num {
+  font-size: 1.9em;
+  line-height: 1.2;
+  font-weight: var(--font-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
+}
+.k-cals-list {
+  container-type: inline-size;
+  margin-bottom: 10px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.k-cals-empty {
+  padding: 16px 4px;
+  color: var(--text-muted);
+}
+.k-cals .k-cals-row,
+.k-cals-modal .k-cals-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: auto;
+  min-height: 38px;
+  margin: 0;
+  padding: 6px 4px;
+  border: none;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: inherit;
+  font-weight: var(--font-normal);
+  text-align: left;
+  white-space: normal;
+  color: var(--text-normal);
+}
+.k-cals-modal .k-cals-item {
+  cursor: pointer;
+}
+.k-cals .k-cals-row.is-raw {
+  color: var(--text-faint);
+}
+.k-cals-row-name,
+.k-cals-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.k-cals-row-amount,
+.k-cals-item-per {
+  flex: none;
+  color: var(--text-muted);
+}
+.k-cals-row-kcal {
+  flex: none;
+  min-width: 62px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* 수량: 목록에서 바로 고침 */
+div.k-cals-row-amount {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* ‹ [ 숫자 ] › (goal-meter 의 스테퍼와 같은 동작, 테두리 없음) */
+.k-cals-stepper {
+  display: flex;
+  height: 28px;
+}
+.k-cals .k-cals-stepper .k-cals-btn {
+  flex: none;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  color: var(--text-muted);
+}
+.k-cals .k-cals-stepper .k-cals-btn:disabled {
+  opacity: 0.3;
+}
+.k-cals .k-cals-stepper input.k-cals-amount {
+  width: 48px;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: inherit;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* 테두리가 없으므로 입력 중에는 옅은 배경으로 표시 */
+.k-cals .k-cals-stepper input.k-cals-amount:focus {
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+}
+.k-cals .k-cals-stepper input.k-cals-amount.is-invalid {
+  color: var(--text-error);
+}
+.k-cals-unit {
+  min-width: 2.6em;
+}
+/* 좁으면 이름·kcal 아래에 수량을 둠 */
+@container (max-width: 460px) {
+  .k-cals .k-cals-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .k-cals-row-name {
+    flex-basis: 40%;
+  }
+  .k-cals-row div.k-cals-row-amount {
+    order: 1; /* 삭제 버튼 다음 줄 */
+    flex-basis: 100%;
+    padding-left: 24px;
+  }
+}
+/* 순서 손잡이 */
+.k-cals .k-cals-grip {
+  flex: none;
+  width: 20px;
+  height: 28px;
+  margin-right: -6px;
+  padding: 0;
+  color: var(--text-faint);
+  cursor: grab;
+  touch-action: none; /* 끌 때 화면이 스크롤되지 않게 */
+}
+.k-cals-list.is-sorting {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.k-cals-list.is-sorting .k-cals-row {
+  transition: transform 0.12s;
+}
+.k-cals .k-cals-row.is-dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--background-secondary);
+  transition: none;
+}
+.k-cals-row.is-dragging .k-cals-grip {
+  cursor: grabbing;
+}
+.k-cals .k-cals-del {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: -6px;
+  padding: 0;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+.k-cals .k-cals-del.is-armed {
+  color: var(--text-error);
+}
+/* 모양은 .k-cals-record 와 같고 여백만 더 큼 */
+.k-cals .k-cals-add {
+  display: flex;
+  height: 30px;
+  padding: 0 14px;
+}
+
+/* ───────── 추가·수정 창 */
+.k-cals-modal {
+  --k-cals-vh: 100vh;
+  width: min(420px, 94vw);
+}
+.k-cals-modal input[type="text"] {
+  width: 100%;
+}
+.k-cals-results {
+  height: min(360px, 50vh);
+  margin-top: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.k-cals-group {
+  padding: 10px 4px 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.k-cals-more {
+  padding: 12px 4px;
+  color: var(--text-muted);
+}
+.k-cals-modal .k-cals-item.is-active {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 2px 0 var(--interactive-accent);
+}
+.k-cals-modal .k-cals-item.is-new {
+  border-bottom: none;
+  color: var(--text-accent);
+}
+.k-cals-field {
+  display: block;
+  margin-bottom: 12px;
+}
+.k-cals-field.is-hidden {
+  display: none;
+}
+.k-cals-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.k-cals-seg {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.k-cals-seg > button {
+  flex: 1;
+}
+.k-cals-seg > button.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.k-cals-error {
+  min-height: 1.4em;
+  margin-top: 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-error);
+}
+.k-cals-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.k-cals-buttons > button {
+  margin: 0;
+}
+@media (hover: hover) {
+  .k-cals .k-cals-cell:hover {
+    background: color-mix(in srgb, var(--text-normal) 16%, transparent);
+  }
+  .k-cals-modal .k-cals-item:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+
+/* ───────── Obsidian 모바일 앱: 터치하기 좋은 크기 */
+.is-mobile .k-cals {
+  max-width: none;
+  padding: 10px 8px;
+}
+.is-mobile .k-cals-head {
+  padding-right: 34px;
+  min-height: 40px;
+}
+.is-mobile .k-cals-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.is-mobile .k-cals-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.is-mobile .k-cals-week {
+  min-width: 38px;
+}
+.is-mobile .k-cals-dow,
+.is-mobile .k-cals-cell {
+  height: 22px;
+}
+.is-mobile .k-cals .k-cals-record {
+  width: auto;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px; /* habit-calendar 의 새 습관 버튼과 같게 */
+}
+.is-mobile .k-cals .k-cals-add {
+  height: 40px;
+  padding: 0 18px;
+}
+.is-mobile .k-cals .k-cals-row,
+.is-mobile .k-cals-modal .k-cals-item,
+.is-mobile .k-cals-buttons > button,
+.is-mobile .k-cals-seg > button {
+  min-height: 44px;
+}
+/* 창을 위에 붙이고 키보드 위 높이 안에 맞춤 */
+.is-mobile .k-cals-modal-wrap {
+  align-items: flex-start;
+  justify-content: center;
+}
+.is-mobile .k-cals-modal {
+  height: auto;
+  max-height: calc(var(--k-cals-vh) - env(safe-area-inset-top) - 24px);
+  margin-top: calc(env(safe-area-inset-top) + 12px);
+  overflow-y: auto;
+}
+.is-mobile .k-cals-results {
+  height: calc(var(--k-cals-vh) - env(safe-area-inset-top) - 170px);
+  min-height: 140px;
+}
+/* 16px 미만이면 iOS 가 입력할 때 화면을 확대함 */
+.is-mobile .k-cals-modal input[type="text"] {
+  min-height: 44px;
+  font-size: 16px;
+}
+.is-mobile .k-cals .k-cals-stepper {
+  height: 38px;
+}
+.is-mobile .k-cals .k-cals-stepper .k-cals-btn {
+  width: 40px;
+  height: 100%;
+}
+.is-mobile .k-cals .k-cals-stepper input.k-cals-amount {
+  width: 56px;
+  font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
+}
+.is-mobile .k-cals .k-cals-grip {
+  width: 28px;
+  height: 40px;
+}
+.is-mobile .k-cals .k-cals-del {
+  width: 36px;
+  height: 40px;
+}

@@ -1,0 +1,9 @@
+{
+  "id": "k-cals",
+  "name": "K-Cals",
+  "version": "0.10.9",
+  "minAppVersion": "1.1.0",
+  "description": "```k-cals 블록에 먹은 음식을 기록하고 하루 칼로리를 주 단위 컬럼으로 보여줍니다.",
+  "author": "rotein",
+  "isDesktopOnly": false
+}

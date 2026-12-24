@@ -103,6 +103,8 @@ const sumViews = (views) => ({
 const totalOf = (list, foods) => sumViews((list ?? []).map((e) => viewOf(e, foods)));
 // "(단 22g)". 모르면 "(단 ?)", 모르는 음식을 뺀 합계면 "(단 22g+)"
 const proteinText = (v) => `(단 ${v.protein == null ? "?" : `${fmt(v.protein)}g${v.unknown ? "+" : ""}`})`;
+// 칼로리 중 단백질이 차지하는 비율 (단백질 1g = 4kcal). 모르거나 0kcal 이면 빈칸
+const proteinShare = (v) => (v.protein == null || !(v.kcal > 0) ? "" : `${Math.round((v.protein * 4 * 100) / v.kcal)}%`);
 const amountsText = (v) => `${fmt(v.kcal)}kcal ${proteinText(v)}`;
 // 예전 형식의 기록을 id 로 바꿈. 이름·단위·kcal 가 음식 목록과 모두 같을 때만 (값이 달라지지 않게)
 // 화면에서 고치는 중인 기록도 함께 바뀌도록 객체를 새로 만들지 않고 고침
@@ -1228,17 +1230,20 @@ function render(plugin, el, source, ctx) {
       else {
         amountInput(row, key, i, e, v, (next) => {
           current = next;
-          for (const update of updates) update(next);
           views[i] = next;
+          for (const update of updates) update(next);
           showSum();
         });
       }
       const values = row.createSpan({ cls: "k-cals-row-kcal" });
       if (!editable || v.missing) values.setText(v.missing && e.kcal == null ? "?" : amountsText(v));
       else {
+        let share = null;
+        const showShare = () => share?.setText(proteinShare(views[i]));
         const preview = (patch) => {
           views[i] = { ...current, ...patch };
           showSum();
+          showShare();
         };
         // 음식 목록에 없는 예전 형식의 기록은 단백질을 적을 곳이 없음
         const hasFood = e.id != null || foods.some((f) => f.id != null && f.name === e.name && f.unit === e.unit);
@@ -1246,7 +1251,11 @@ function render(plugin, el, source, ctx) {
         values.createSpan({ text: hasFood ? "kcal (단" : `kcal ${proteinText(v)}` });
         if (hasFood) {
           updates.push(valueInput(values, key, i, e, v, "protein", preview));
-          values.createSpan({ text: "g)" });
+          values.createSpan({ text: "g" });
+          share = values.createSpan({ cls: "k-cals-row-share", attr: { "aria-label": "칼로리 중 단백질 비율" } });
+          values.createSpan({ text: ")" });
+          showShare();
+          updates.push(showShare);
         }
       }
       if (!editable) return;

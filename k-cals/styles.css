@@ -430,6 +430,13 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.k-cals-row-share {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.k-cals-row-share:not(:empty) {
+  margin-left: 4px;
+}
 /* 수량: 목록에서 바로 고침 */
 div.k-cals-row-amount {
   display: flex;
@@ -469,6 +476,46 @@ div.k-cals-row-amount {
     order: 1; /* 삭제 버튼 다음 줄 */
     flex-basis: 100%;
     padding-left: 24px;
+  }
+}
+/* 넓으면 표처럼: 열 너비를 목록 전체가 함께 써서, 값의 길이가 달라도 수량·단위·kcal 의 자리가 줄마다 같음 */
+@container (min-width: 460.01px) {
+  .k-cals-list {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; /* 손잡이, 이름, 수량, 단위, kcal, 삭제 */
+    column-gap: 10px;
+  }
+  .k-cals-list > * {
+    grid-column: 1 / -1;
+  }
+  .k-cals .k-cals-row {
+    display: grid;
+    grid-template-columns: subgrid;
+  }
+  .k-cals-row > .k-cals-grip {
+    grid-column: 1;
+  }
+  .k-cals-row > .k-cals-row-name {
+    grid-column: 2;
+  }
+  .k-cals-row > .k-cals-row-amount {
+    grid-column: 3 / span 2;
+    text-align: right;
+  }
+  .k-cals-row > div.k-cals-row-amount {
+    display: grid;
+    grid-template-columns: subgrid;
+    column-gap: 4px;
+    text-align: left;
+  }
+  .k-cals-stepper {
+    justify-self: end;
+  }
+  .k-cals-row > .k-cals-row-kcal {
+    grid-column: 5;
+  }
+  .k-cals-row > .k-cals-del {
+    grid-column: 6;
   }
 }
 /* 순서 손잡이 */

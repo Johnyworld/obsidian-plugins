@@ -23,6 +23,7 @@ function validDate(y, m, d) {
   const dt = new Date(y, m, d);
   return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
 }
+const WAVE_MS = 5000; // 합계 숫자의 물결 한 주기 (styles.css 의 애니메이션 시간과 같게)
 const fmt = (n) => Math.round(n).toLocaleString("en-US");
 // 소수 둘째 자리까지 (0.1 + 0.2 같은 오차 제거)
 const tidy = (n) => Math.round(n * 100) / 100;
@@ -786,6 +787,23 @@ function render(plugin, el, source, ctx) {
     }
   }
 
+  // 헤더 오른쪽: 목표와 기록 버튼. day 가 있으면 그 날짜에, 없으면 오늘 날짜에 기록
+  function headerActions(head, day) {
+    if (!editable) return;
+    goalInput(head);
+    const [, m, d] = day?.split("-").map(Number) ?? [];
+    const when = day ? `${m}월 ${d}일` : "오늘";
+    const rec = head.createEl("button", { cls: "k-cals-record", text: "+ 기록", attr: { type: "button", "aria-label": `${when} 먹은 음식 기록` } });
+    rec.addEventListener("click", () =>
+      // 오늘 날짜는 누를 때 계산 (자정을 넘겨 열려 있던 노트)
+      openAdd(rec, day ?? dateKey(new Date()), `${when} 먹은 음식`, (e) => {
+        if (day) return; // 목록에 바로 보임
+        const v = viewOf(e, foods);
+        new Notice(`${v.name} ${e.amount}${v.unit} · ${amountsText(v)} 기록했어요.`);
+      })
+    );
+  }
+
   function drawColumns() {
     const now = new Date();
     const today = dateKey(now);
@@ -807,17 +825,7 @@ function render(plugin, el, source, ctx) {
     head.createSpan({ cls: "k-cals-title", text: period.label });
     const next = iconButton(head, "chevron-right", "다음", () => go(year >= thisYear ? null : year + 1));
     next.toggleClass("is-invisible", year == null);
-    if (editable) {
-      goalInput(head);
-      const rec = head.createEl("button", { cls: "k-cals-record", text: "+ 기록", attr: { type: "button", "aria-label": "오늘 먹은 음식 기록" } });
-      // 날짜는 누를 때 계산 (자정을 넘겨 열려 있던 노트)
-      rec.addEventListener("click", () =>
-        openAdd(rec, dateKey(new Date()), "오늘 먹은 음식", (e) => {
-          const v = viewOf(e, foods);
-          new Notice(`${v.name} ${e.amount}${v.unit} · ${amountsText(v)} 기록했어요.`);
-        })
-      );
-    }
+    headerActions(head);
 
     const scroll = root.createDiv({ cls: "k-cals-scroll" });
     const grid = scroll.createDiv({ cls: "k-cals-grid" });
@@ -1151,17 +1159,49 @@ function render(plugin, el, source, ctx) {
     });
     const yearText = y === new Date().getFullYear() ? "" : `${y}년 `;
     head.createSpan({ cls: "k-cals-title is-day", text: `${yearText}${m}월 ${d}일 (${DOW_NAMES[new Date(y, m - 1, d).getDay()]})` });
+    headerActions(head, key);
 
     const sum = root.createDiv({ cls: "k-cals-total" });
-    const sumEl = sum.createSpan({ cls: "k-cals-total-num" });
+    // 합계 숫자와, 바로 아래에 목표까지 남은 양 (모자라면 -, 넘으면 +). 목표가 없으면 합계만
+    // 목표 안이면 초록, 최대를 넘으면 빨강. sure: 합계가 확실한지 (기록이 없거나 목록에 없는 음식이 있으면 초록으로 하지 않음)
+    const totalNum = (cls, label, min, max) => {
+      const goal = max ?? min;
+      const wrap = sum.createSpan({ cls: `k-cals-total-box${cls}` });
+      const num = wrap.createSpan({ cls: "k-cals-total-num", attr: label ? { "aria-label": label } : {} });
+      const left = goal == null ? null : wrap.createSpan({ cls: "k-cals-total-left" });
+      if (left) {
+        num.addClass("is-water");
+        num.style.setProperty("--k-cals-wave-delay", `${-(Date.now() % WAVE_MS)}ms`); // 저장하고 다시 그려도 물결이 이어지게
+      }
+      return (value, sure, suffix = "") => {
+        const text = `${fmt(value)}${suffix}`;
+        num.setText(text);
+        if (!left) return;
+        // 목표 대비 먹은 양만큼 숫자 안에 물이 참 (모양은 styles.css)
+        num.setAttribute("data-text", text);
+        num.style.setProperty("--k-cals-fill", String(goal > 0 ? Math.min(value / goal, 1) : 1));
+        num.toggleClass("is-full", value >= goal);
+        num.toggleClass("is-dry", value <= 0 && goal > 0);
+        const shown = Math.round(value);
+        const over = shown - goal;
+        const isOver = max != null && shown > max;
+        const isWithin = sure && !isOver && (min == null || shown >= min);
+        left.setText(`${over > 0 ? "+" : over < 0 ? "-" : ""}${fmt(Math.abs(over))}`);
+        left.toggleClass("is-over", isOver);
+        left.toggleClass("is-within", isWithin);
+        left.setAttribute("aria-label", isOver ? "목표 초과" : isWithin ? "목표 달성" : "목표까지 남음");
+      };
+    };
+    const { min, max, protein } = data.goal;
+    const setKcal = totalNum("", null, min, max);
     sum.createSpan({ text: "kcal" });
-    const sumProteinEl = sum.createSpan({ cls: "k-cals-total-num k-cals-total-protein", attr: { "aria-label": "단백질" } }); // 글자 대신 툴팁으로
+    const setProtein = totalNum(" k-cals-total-protein", "단백질", protein, null); // 이름은 글자 대신 툴팁으로
     sum.createSpan({ text: "g" });
     const views = list.map((e) => viewOf(e, foods)); // 수량을 고치는 동안에는 미리보기 값
     const showSum = () => {
       const s = sumViews(views);
-      sumEl.setText(fmt(s.kcal));
-      sumProteinEl.setText(`${fmt(s.protein)}${s.unknown ? "+" : ""}`); // +: 단백질을 모르는 음식을 뺀 합계
+      setKcal(s.kcal, views.length > 0 && !views.some((v) => v.missing));
+      setProtein(s.protein, true, s.unknown ? "+" : ""); // +: 단백질을 모르는 음식을 뺀 합계
     };
     showSum();
 
@@ -1218,10 +1258,6 @@ function render(plugin, el, source, ctx) {
       });
       del.addClass("k-cals-del");
     });
-
-    if (!editable) return;
-    const add = root.createEl("button", { cls: "k-cals-record k-cals-add", text: "+ 추가", attr: { type: "button" } });
-    add.addEventListener("click", () => openAdd(add, key, "음식 추가"));
   }
 
   // 음식 목록 파일을 고치거나 동기화로 들어오면 다시 계산

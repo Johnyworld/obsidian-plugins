@@ -293,6 +293,24 @@
 .k-cals-total-protein {
   margin-left: 12px;
 }
+/* 합계와 남은 양을 위아래로 쌓고 오른쪽 끝을 맞춤 */
+.k-cals-total-box {
+  display: inline-grid;
+  justify-items: end;
+}
+.k-cals-total-left {
+  margin-top: -4px; /* 큰 숫자 아래의 빈 줄 높이만큼 붙임 */
+  font-size: 11px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.k-cals-total-left.is-over {
+  color: color-mix(in srgb, var(--color-red) 65%, var(--text-muted));
+}
+.k-cals-total-left.is-within {
+  color: color-mix(in srgb, var(--color-green) 65%, var(--text-muted));
+}
 .k-cals-total-num {
   font-size: 1.9em;
   line-height: 1.2;
@@ -300,10 +318,51 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-normal);
 }
+/* 목표가 있으면 옅은 숫자 위에 진한 숫자를 겹치고, 물결 모양 마스크로 먹은 만큼만 보이게 함 */
+.k-cals-total-num.is-water {
+  /* 숫자의 아래 끝은 위에서 0.97em, 높이는 약 0.74em. 0.08em 은 물결이 위아래로 움직이는 폭 */
+  --k-cals-wave-y: calc(0.97em - 0.08em - var(--k-cals-fill, 0) * 0.74em);
+  position: relative;
+  color: color-mix(in srgb, var(--text-normal) 50%, transparent);
+}
+.k-cals-total-num.is-water.is-full {
+  --k-cals-wave-y: -0.3em;
+}
+/* 그림의 맨 아래를 비워 둠: 꽉 채우면 반복할 때 위쪽 가장자리에 가는 줄이 비침 */
+.k-cals-total-num.is-water::after {
+  --k-cals-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 160' preserveAspectRatio='none'%3E%3Cpath d='M0 8Q60 -8 120 8T240 8V156H0z'/%3E%3C/svg%3E");
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  color: color-mix(in srgb, var(--text-normal) 85%, var(--background-primary));
+  pointer-events: none;
+  -webkit-mask: var(--k-cals-wave) 0 var(--k-cals-wave-y) / 2.4em 1.6em repeat-x;
+  mask: var(--k-cals-wave) 0 var(--k-cals-wave-y) / 2.4em 1.6em repeat-x;
+  animation: k-cals-wave 5s linear var(--k-cals-wave-delay, 0s) infinite;
+}
+.k-cals-total-num.is-water.is-full::after {
+  animation: none;
+}
+.k-cals-total-num.is-water.is-dry::after {
+  display: none;
+}
+@keyframes k-cals-wave {
+  from {
+    -webkit-mask-position: 0 var(--k-cals-wave-y);
+    mask-position: 0 var(--k-cals-wave-y);
+  }
+  to {
+    -webkit-mask-position: 2.4em var(--k-cals-wave-y);
+    mask-position: 2.4em var(--k-cals-wave-y);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-cals-total-num.is-water::after {
+    animation: none;
+  }
+}
 .k-cals-list {
   container-type: inline-size;
-  margin-bottom: 10px;
-  border-top: 1px solid var(--background-modifier-border);
 }
 .k-cals-empty {
   padding: 16px 4px;
@@ -321,7 +380,6 @@
   margin: 0;
   padding: 6px 4px;
   border: none;
-  border-bottom: 1px solid var(--background-modifier-border);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -331,8 +389,14 @@
   white-space: normal;
   color: var(--text-normal);
 }
+.k-cals .k-cals-row {
+  min-height: 32px;
+  padding: 2px;
+  border-radius: 8px;
+}
 .k-cals-modal .k-cals-item {
   cursor: pointer;
+  border-bottom: 1px solid var(--background-modifier-border);
 }
 .k-cals .k-cals-row.is-raw {
   color: var(--text-faint);
@@ -434,12 +498,6 @@ div.k-cals-row-amount {
 }
 .k-cals .k-cals-del.is-armed {
   color: var(--text-error);
-}
-/* 모양은 .k-cals-record 와 같고 여백만 더 큼 */
-.k-cals .k-cals-add {
-  display: flex;
-  height: 30px;
-  padding: 0 14px;
 }
 
 /* ───────── 추가·수정 창 */
@@ -561,10 +619,6 @@ div.k-cals-row-amount {
   height: 36px;
   padding: 0 14px;
   border-radius: 8px; /* habit-calendar 의 새 습관 버튼과 같게 */
-}
-.is-mobile .k-cals .k-cals-add {
-  height: 40px;
-  padding: 0 18px;
 }
 .is-mobile .k-cals .k-cals-row,
 .is-mobile .k-cals-modal .k-cals-item,

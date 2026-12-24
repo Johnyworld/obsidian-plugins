@@ -124,7 +124,7 @@ Put an empty block in a note. Records are written into the block.
 ````
 ```k-cals
 week-start: 일
-foods: k-cals/foods.csv
+foods: resource/k-cals/foods.csv
 goal: 1500-2000
 protein: 60
 2026-12-24: 33 1, 84 200
@@ -140,11 +140,11 @@ protein: 60
 - **Adjust one record:** in the day view, type over a record's kcal or protein to change it for that record only (`Enter` or leaving the field saves, `Esc` cancels). Empty the field, or press the `×` that appears next to an adjusted value on hover or focus, to go back to the food list's value. Changing the amount afterwards scales the adjusted value with it. It is written after the amount: `9 1 320(10)` is 320 kcal and 10 g of protein, `9 1 320` only the kcal, `9 1 (10)` only the protein.
 - **One line per day,** each record as `id amount`, separated by commas. The name, unit and kcal come from the food list, so editing a food's kcal also changes past days, except for adjusted values. A record whose id is not in the list is kept but not counted.
 - The older form (one record per line, `물냉면 1그릇 385kcal`) still works. The next save turns them into ids if the name, unit and kcal match the food list.
-- `week-start` (default Monday), `foods` (default `k-cals/foods.csv`) and `goal` / `protein` (default none) are optional. Lines the plugin can't read are kept as they are and left out of the total.
+- `week-start` (default Monday), `foods` (default `resource/k-cals/foods.csv`) and `goal` / `protein` (default none) are optional. Lines the plugin can't read are kept as they are and left out of the total.
 
 ### Food list
 
-The first `+ 기록` or `+ 추가` creates `k-cals/foods.csv` with 225 common Korean foods. An existing file is never replaced; only missing ids and, in files from before 0.12.0, the `단백질(g)` column are added. The new column is filled for foods whose name, amount and unit match the built-in list, and left empty for the rest. Edit it by hand (or with csv-editor), or add a food from the search window with `새로 등록`.
+The first `+ 기록` or `+ 추가` creates `resource/k-cals/foods.csv` with 225 common Korean foods. A file at the default location before 0.14.0, `k-cals/foods.csv`, is moved there when the plugin loads. An existing file is never replaced; only missing ids and, in files from before 0.12.0, the `단백질(g)` column are added. The new column is filled for foods whose name, amount and unit match the built-in list, and left empty for the rest. Edit it by hand (or with csv-editor), or add a food from the search window with `새로 등록`.
 
 ```csv
 id,음식,분류,기준량,단위,kcal,단백질(g)

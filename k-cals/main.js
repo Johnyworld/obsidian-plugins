@@ -3,7 +3,8 @@ const { Plugin, MarkdownRenderChild, Modal, Notice, Platform, TFile, setIcon, no
 // ─────────────────────────────── 상수
 const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
 const DOW_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
-const FOODS_PATH = "k-cals/foods.csv";
+const FOODS_PATH = "resource/k-cals/foods.csv";
+const OLD_FOODS_PATH = "k-cals/foods.csv"; // 0.13 까지의 기본 위치
 const CUSTOM_CATEGORY = "직접 추가";
 const RECENT_LIMIT = 8;
 const RESULT_LIMIT = 60;
@@ -132,7 +133,7 @@ function withAmount(entry, amount, foods) {
 }
 
 // ─────────────────────────────── 블록 읽기·쓰기
-//   foods: k-cals/foods.csv     ← 음식 목록 CSV (없으면 기본 위치)
+//   foods: resource/k-cals/foods.csv  ← 음식 목록 CSV (없으면 기본 위치)
 //   week-start: 일
 //   goal: 1500-2000            ← 하루 목표 칼로리. 2000 은 최대만, 1500- 는 최소만 (없으면 색을 칠하지 않음)
 //   protein: 60                ← 하루 최소 단백질량(g)
@@ -404,9 +405,34 @@ function appendFood(source, food, minId = 0) {
   return text + (text && !text.endsWith("\n") ? eol : "") + row.join(delim) + eol;
 }
 
+// path 의 음식 파일. 기본 위치가 바뀌었으므로, 새 위치와 예전 위치 중 한쪽을 찾다가 없으면 다른 쪽을 봄
+function findFoods(app, path) {
+  const other = path === FOODS_PATH ? OLD_FOODS_PATH : path === OLD_FOODS_PATH ? FOODS_PATH : null;
+  const found = app.vault.getAbstractFileByPath(path);
+  return found ?? (other && app.vault.getAbstractFileByPath(other)) ?? null;
+}
+async function makeFolder(app, path) {
+  const parts = path.split("/").slice(0, -1);
+  for (let i = 1; i <= parts.length; i++) {
+    const dir = parts.slice(0, i).join("/");
+    if (!(await app.vault.adapter.exists(dir))) await app.vault.createFolder(dir);
+  }
+}
+// 예전 기본 위치에 있는 음식 파일을 새 위치로 옮김. 새 위치에 이미 있으면 건드리지 않음
+async function moveOldFoods(app) {
+  const old = app.vault.getAbstractFileByPath(OLD_FOODS_PATH);
+  if (!(old instanceof TFile) || (await app.vault.adapter.exists(FOODS_PATH))) return;
+  await makeFolder(app, FOODS_PATH);
+  await app.fileManager.renameFile(old, FOODS_PATH);
+  // 비어 있으면 예전 폴더도 지움 (다른 파일이 있으면 그대로 둠)
+  const dir = OLD_FOODS_PATH.split("/")[0];
+  const left = await app.vault.adapter.list(dir);
+  if (!left.files.length && !left.folders.length) await app.vault.adapter.rmdir(dir, false);
+}
+
 // 음식 파일. 없으면 기본 목록으로 만들고, 있으면 빠진 id 와 단백질 열만 채움
 async function foodsFile(app, path, hasIds) {
-  const found = app.vault.getAbstractFileByPath(path);
+  const found = findFoods(app, path);
   if (found instanceof TFile) {
     const text = await app.vault.read(found);
     if (prepareCsv(text) !== text) await app.vault.process(found, prepareCsv);
@@ -415,8 +441,7 @@ async function foodsFile(app, path, hasIds) {
   if (found || (await app.vault.adapter.exists(path))) throw new Error(`${path} 파일을 읽을 수 없어요.`);
   // 기록에 id 가 있는데 목록이 없으면 아직 동기화되지 않은 것. 새로 만들면 id 가 어긋날 수 있음
   if (hasIds) throw new Error(`${path} 파일이 없어요. 동기화가 끝났는지 확인해주세요.`);
-  const dir = path.split("/").slice(0, -1).join("/");
-  if (dir && !(await app.vault.adapter.exists(dir))) await app.vault.createFolder(dir);
+  await makeFolder(app, path);
   return app.vault.create(path, withIds(DEFAULT_FOODS));
 }
 
@@ -873,7 +898,7 @@ function render(plugin, el, source, ctx) {
   async function readFoods(prepare) {
     const vault = plugin.app.vault;
     const hasIds = [...data.days.values()].flat().some((e) => e.id != null);
-    const file = prepare ? await foodsFile(plugin.app, data.foods, hasIds) : vault.getAbstractFileByPath(data.foods);
+    const file = prepare ? await foodsFile(plugin.app, data.foods, hasIds) : findFoods(plugin.app, data.foods);
     foods = file instanceof TFile ? parseFoods(withProtein(await vault.read(file))) : [];
     (plugin.foodsCache ??= new Map()).set(data.foods, foods);
     return file;
@@ -1201,7 +1226,7 @@ function render(plugin, el, source, ctx) {
 
   // 음식 목록 파일을 고치거나 동기화로 들어오면 다시 계산
   const child = new MarkdownRenderChild(root);
-  const onFile = (f) => f.path === data.foods && refresh();
+  const onFile = (f) => f === findFoods(plugin.app, data.foods) && refresh();
   child.registerEvent(plugin.app.vault.on("modify", onFile));
   child.registerEvent(plugin.app.vault.on("create", onFile));
   ctx.addChild(child);
@@ -1411,11 +1436,12 @@ class FoodModal extends Modal {
 module.exports = class KCalsPlugin extends Plugin {
   onload() {
     this.registerMarkdownCodeBlockProcessor("k-cals", (source, el, ctx) => render(this, el, source, ctx));
+    this.app.workspace.onLayoutReady(() => moveOldFoods(this.app).catch((e) => console.error("k-cals", e)));
   }
 };
 
 // 테스트용
-Object.assign(module.exports, { parseSource, serialize, applyToText, addEntry, replaceEntry, moveEntry, viewOf, totalOf, shorten, withValue, parseValue, setGoal, withIds, withProtein, parseFoods, appendFood, searchFoods, recentFoods, newEntry, withAmount, kcalFor, parseAmount, periodOf, weeksFor, render });
+Object.assign(module.exports, { parseSource, serialize, applyToText, addEntry, replaceEntry, moveEntry, viewOf, totalOf, shorten, withValue, parseValue, setGoal, withIds, withProtein, parseFoods, appendFood, searchFoods, recentFoods, newEntry, withAmount, kcalFor, parseAmount, periodOf, weeksFor, render, foodsFile, findFoods, moveOldFoods });
 
 // ─────────────────────────────── 기본 음식 목록
 // CSV 가 없을 때 이 내용으로 만듭니다. 이후에는 볼트의 CSV 만 읽습니다.

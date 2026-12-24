@@ -1,7 +1,7 @@
 {
   "id": "rotein-habit-calendar",
   "name": "Habit Calendar",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "minAppVersion": "1.0.0",
   "description": "```habbit 블록으로 습관을 달력, 히트맵, 습관별 표로 표시합니다.",
   "author": "rotein",

@@ -641,6 +641,16 @@
   grid-template-rows: auto auto;
   grid-auto-rows: var(--habit-heat-cell);
 }
+/* 오늘: 칸마다 표시하지 않고 열 전체를 감쌈. 칸 사이 간격(3px) 한가운데에 선이 오게 */
+.habit-rows-grid .habit-heat-cell.is-today {
+  box-shadow: none;
+}
+.habit-rows-today {
+  margin: -2px;
+  border: 1px solid var(--text-muted);
+  border-radius: 4px;
+  pointer-events: none; /* 아래 칸을 그대로 누를 수 있게 */
+}
 .habit-rows-corner,
 .habit-rows-label {
   position: sticky;

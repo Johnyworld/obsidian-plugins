@@ -818,6 +818,14 @@ function render(plugin, el, source, ctx) {
         if (editable) cell.addClass("is-clickable");
       });
     });
+
+    // 오늘 표시: 칸마다가 아니라 오늘 열 전체를 테두리 하나로 감쌈
+    const ti = days.findIndex((d) => dateKey(d) === tKey);
+    if (ti >= 0 && list.length) {
+      const frame = grid.createDiv({ cls: "habit-rows-today" });
+      frame.style.gridColumn = String(ti + 2);
+      frame.style.gridRow = `3 / span ${list.length}`;
+    }
     if (editable) {
       grid.addEventListener("click", (e) => {
         const cell = e.target.closest?.(".habit-heat-cell[data-k]");

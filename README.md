@@ -126,6 +126,7 @@ Put an empty block in a note. Records are written into the block.
 week-start: 일
 foods: k-cals/foods.csv
 goal: 1500-2000
+protein: 60
 2026-12-24: 33 1, 84 200
 ```
 ````
@@ -133,24 +134,27 @@ goal: 1500-2000
 - **Columns:** one column per week, one row per weekday, each cell the day's total kcal (blank if nothing is recorded). Hover a cell for its date. It opens at `최근`: as many recent weeks as fit the block's width. `<` goes to this calendar year, then earlier years down to the first year with records; `>` comes back. A year that doesn't fit scrolls or drags sideways. Click a day to open it; `←` goes back.
 - **Quick record:** `+ 기록` at the top right adds a food to today without leaving the columns. Click today's cell to change the amount.
 - **Daily goal:** type a minimum and a maximum kcal in `목표` at the top right (`Enter` or leaving both fields saves, `Esc` cancels). Leave either side empty for no limit there; empty both to remove the goal. Past days outside the range get a light red background, past days within it light green. Today, future days and days without records stay gray. A day with a food missing from the list turns red only if it is already over the maximum, and otherwise stays gray, since its real total is unknown. Saved in the block as `goal: 1500-2000` (`goal: 2000` is a maximum only, `goal: 1500-` a minimum only).
+- **Protein goal:** `단백질` next to it is the minimum protein in grams, saved as `protein: 60`. A past day short of it is red too, and a day must meet both goals to be green. The columns don't show the amount (it is in the tooltip). If a food's protein is unknown, the day is never red for lack of protein, and is green only if the known foods already reach the goal.
+- The day view's total shows both in large numbers (`1,750 kcal  22 g`). Everywhere else protein comes after the kcal: `1,750kcal (단 22g)`. `(단 ?)` means the food has no protein value, and `(단 22g+)` that the total leaves such foods out.
 - **Day view:** `+ 추가` searches the food list (recently eaten foods first). Clicking a food, or moving to it with `↑` / `↓` and pressing `Enter`, adds it right away: `100` for foods measured in `g` / `ml`, `1` for the rest. Change the amount directly in the list with `‹` / `›` (by 10 for `g` / `ml`, by 1 for the rest) or by typing (`Enter` or leaving the field saves, `Esc` cancels). Press `×` twice to delete. Drag the handle on the left (or focus it and press `↑` / `↓`) to reorder.
-- **One line per day,** each record as `id amount`, separated by commas. The name, unit and kcal come from the food list, so editing a food's kcal also changes past days. A record whose id is not in the list is kept but not counted.
+- **Adjust one record:** in the day view, type over a record's kcal or protein to change it for that record only (`Enter` or leaving the field saves, `Esc` cancels). Empty the field, or press the `×` that appears next to an adjusted value on hover or focus, to go back to the food list's value. Changing the amount afterwards scales the adjusted value with it. It is written after the amount: `9 1 320(10)` is 320 kcal and 10 g of protein, `9 1 320` only the kcal, `9 1 (10)` only the protein.
+- **One line per day,** each record as `id amount`, separated by commas. The name, unit and kcal come from the food list, so editing a food's kcal also changes past days, except for adjusted values. A record whose id is not in the list is kept but not counted.
 - The older form (one record per line, `물냉면 1그릇 385kcal`) still works. The next save turns them into ids if the name, unit and kcal match the food list.
-- `week-start` (default Monday), `foods` (default `k-cals/foods.csv`) and `goal` (default none) are optional. Lines the plugin can't read are kept as they are and left out of the total.
+- `week-start` (default Monday), `foods` (default `k-cals/foods.csv`) and `goal` / `protein` (default none) are optional. Lines the plugin can't read are kept as they are and left out of the total.
 
 ### Food list
 
-The first `+ 기록` or `+ 추가` creates `k-cals/foods.csv` with 225 common Korean foods. An existing file is never replaced; only missing ids are added. Edit it by hand (or with csv-editor), or add a food from the search window with `새로 등록`.
+The first `+ 기록` or `+ 추가` creates `k-cals/foods.csv` with 225 common Korean foods. An existing file is never replaced; only missing ids and, in files from before 0.12.0, the `단백질(g)` column are added. The new column is filled for foods whose name, amount and unit match the built-in list, and left empty for the rest. Edit it by hand (or with csv-editor), or add a food from the search window with `새로 등록`.
 
 ```csv
-id,음식,분류,기준량,단위,kcal
-33,물냉면,면,1,그릇,385
-84,삼겹살(생),고기,100,g,392
+id,음식,분류,기준량,단위,kcal,단백질(g)
+33,물냉면,면,1,그릇,385,14
+84,삼겹살(생),고기,100,g,392,15
 ```
 
 - `id` links records to foods, so don't change it. Leave it empty for a food you add by hand; it is filled in the next time you press `+ 기록` or `+ 추가`. Don't reuse the id of a deleted food.
-- `kcal` is for `기준량` + `단위`. With the unit `g` or `ml` you enter an amount; with any other unit you enter a count.
-- Values are estimates. They come from the Korean Ministry of Food and Drug Safety's open data ([dishes](https://www.data.go.kr/data/15100070/standard.do), [raw ingredients](https://www.data.go.kr/data/15100065/standard.do), [processed foods](https://www.data.go.kr/data/15100066/standard.do)). Alcohol and cola come from news articles and a calorie database. The weight of one piece or serving (an apple, a slice of pizza, a dumpling) is approximate.
+- `kcal` and `단백질(g)` are for `기준량` + `단위`. Leave the protein empty if you don't know it. With the unit `g` or `ml` you enter an amount; with any other unit you enter a count.
+- Values are estimates. Protein values are rough figures for a typical recipe and serving, not taken from a database. The kcal values come from the Korean Ministry of Food and Drug Safety's open data ([dishes](https://www.data.go.kr/data/15100070/standard.do), [raw ingredients](https://www.data.go.kr/data/15100065/standard.do), [processed foods](https://www.data.go.kr/data/15100066/standard.do)). Alcohol and cola come from news articles and a calorie database. The weight of one piece or serving (an apple, a slice of pizza, a dumpling) is approximate.
 - `(생)` means raw weight, `(구운 것)` / `(익힌 것)` cooked weight.
 - With Obsidian Sync, turn on syncing of all other file types so the CSV reaches your phone.
 

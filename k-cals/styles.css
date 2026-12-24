@@ -61,7 +61,7 @@
 .k-cals .k-cals-record:hover {
   background-color: color-mix(in srgb, var(--background-modifier-form-field) 85%, black);
 }
-/* 하루 목표 칼로리 */
+/* 하루 목표: 칼로리 최소 ~ 최대, 최소 단백질 */
 .k-cals-goal {
   display: flex;
   flex: none;
@@ -71,38 +71,116 @@
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
-/* 폰처럼 좁으면 숫자 칸만 (</> 버튼 자리를 침범하지 않게) */
-@container (max-width: 345px) {
-  .k-cals-goal-label {
-    display: none;
-  }
-}
 .k-cals .k-cals-goal + .k-cals-record {
-  margin-left: 6px;
+  margin-left: 12px;
 }
-.k-cals .k-cals-goal input.k-cals-goal-input {
-  width: 44px;
-  height: 26px;
-  min-height: 0;
-  padding: 0 4px;
-  border: none;
-  border-radius: var(--radius-s);
-  background: transparent;
-  box-shadow: none;
-  font-size: inherit;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+.k-cals-goal-protein {
+  margin-left: 8px;
 }
-/* 테두리가 없으므로 입력 중에는 옅은 배경으로 표시 */
-.k-cals .k-cals-goal input.k-cals-goal-input:focus {
-  outline: none;
-  background: var(--background-modifier-hover);
-}
-.k-cals .k-cals-goal input.k-cals-goal-input.is-invalid {
-  color: var(--text-error);
+/* 좁으면 헤더 아랫줄에 둠 */
+@container (max-width: 480px) {
+  .k-cals-head:has(.k-cals-goal) {
+    flex-wrap: wrap;
+  }
+  .k-cals-head .k-cals-goal {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+  .k-cals .k-cals-goal + .k-cals-record {
+    margin-left: auto;
+  }
 }
 .k-cals-btn.is-invisible {
   visibility: hidden;
+}
+
+/* ───────── 숫자 입력칸 (main.js 의 ghostField): 글자처럼 보이고, 폭은 글자 수에 맞춰 바뀜 */
+.k-cals-ghost {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  min-width: calc(1ch + 8px); /* 한 글자 */
+  height: 26px;
+  padding: 0 4px;
+  border-radius: var(--radius-s);
+  line-height: 26px;
+  text-align: center;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
+  caret-color: var(--text-normal);
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.k-cals-ghost:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-faint);
+}
+.k-cals-ghost:focus {
+  outline: none;
+  background: var(--background-modifier-hover);
+}
+.k-cals-ghost.is-invalid {
+  color: var(--text-error);
+}
+
+/* 지우기 x (clearable): 숫자가 움직이지 않게 칸 오른쪽에 겹쳐 띄우고, 칸과 한 덩어리로 보이게 */
+.k-cals-ghost-box {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+/* 보이지 않는 placeholder 를 아래에 깔아, 값이 짧아도 칸이 placeholder 보다 좁아지지 않게 */
+.k-cals-ghost-box::after {
+  content: attr(data-placeholder);
+  height: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+.k-cals .k-cals-ghost-box .k-cals-ghost-clear {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  /* 뒤의 글자가 비치지 않게 블록 배경 위에 칸과 같은 색을 겹침 */
+  background: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover)), var(--background-primary);
+  box-shadow: none;
+  color: var(--text-faint);
+}
+/* 뒤의 'kcal' 글자가 반만 보이지 않게 모두 가림 */
+.k-cals .k-cals-ghost-box.is-kcal .k-cals-ghost-clear {
+  width: 28px;
+}
+.k-cals .k-cals-ghost-box .k-cals-ghost-clear svg {
+  width: 12px;
+  height: 12px;
+}
+.k-cals .k-cals-ghost-box .k-cals-ghost-clear:hover {
+  color: var(--text-normal);
+}
+.k-cals .k-cals-ghost-box.is-clearable:hover .k-cals-ghost-clear,
+.k-cals .k-cals-ghost-box.is-clearable:focus-within .k-cals-ghost-clear {
+  display: flex;
+}
+.k-cals-ghost-box.is-clearable:hover .k-cals-ghost,
+.k-cals-ghost-box.is-clearable:focus-within .k-cals-ghost {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  background: var(--background-modifier-hover);
 }
 
 /* ───────── 컬럼뷰: 한 열 = 한 주, 한 줄 = 요일 */
@@ -212,6 +290,9 @@
   margin: 4px 4px 10px;
   color: var(--text-muted);
 }
+.k-cals-total-protein {
+  margin-left: 12px;
+}
 .k-cals-total-num {
   font-size: 1.9em;
   line-height: 1.2;
@@ -269,8 +350,9 @@
 }
 .k-cals-row-kcal {
   flex: none;
-  min-width: 62px;
+  min-width: 112px;
   text-align: right;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 /* 수량: 목록에서 바로 고침 */
@@ -282,6 +364,7 @@ div.k-cals-row-amount {
 /* ‹ [ 숫자 ] › (goal-meter 의 스테퍼와 같은 동작, 테두리 없음) */
 .k-cals-stepper {
   display: flex;
+  align-items: center;
   height: 28px;
 }
 .k-cals .k-cals-stepper .k-cals-btn {
@@ -295,27 +378,6 @@ div.k-cals-row-amount {
 .k-cals .k-cals-stepper .k-cals-btn:disabled {
   opacity: 0.3;
 }
-.k-cals .k-cals-stepper input.k-cals-amount {
-  width: 48px;
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  font-size: inherit;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-/* 테두리가 없으므로 입력 중에는 옅은 배경으로 표시 */
-.k-cals .k-cals-stepper input.k-cals-amount:focus {
-  border-radius: var(--radius-s);
-  background: var(--background-modifier-hover);
-}
-.k-cals .k-cals-stepper input.k-cals-amount.is-invalid {
-  color: var(--text-error);
-}
 .k-cals-unit {
   min-width: 2.6em;
 }
@@ -326,7 +388,7 @@ div.k-cals-row-amount {
     row-gap: 4px;
   }
   .k-cals-row-name {
-    flex-basis: 40%;
+    flex-basis: 48px;
   }
   .k-cals-row div.k-cals-row-amount {
     order: 1; /* 삭제 버튼 다음 줄 */
@@ -461,7 +523,7 @@ div.k-cals-row-amount {
   .k-cals .k-cals-cell.is-within:hover {
     background: color-mix(in srgb, var(--color-green) 36%, transparent);
   }
-  .k-cals .k-cals-goal input.k-cals-goal-input:hover {
+  .k-cals-ghost:hover {
     background: var(--background-modifier-hover);
   }
   .k-cals-modal .k-cals-item:hover {
@@ -500,12 +562,6 @@ div.k-cals-row-amount {
   padding: 0 14px;
   border-radius: 8px; /* habit-calendar 의 새 습관 버튼과 같게 */
 }
-.is-mobile .k-cals .k-cals-goal input.k-cals-goal-input {
-  width: 44px;
-  height: 36px;
-  padding: 0;
-  font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
-}
 .is-mobile .k-cals .k-cals-add {
   height: 40px;
   padding: 0 18px;
@@ -543,9 +599,12 @@ div.k-cals-row-amount {
   width: 40px;
   height: 100%;
 }
-.is-mobile .k-cals .k-cals-stepper input.k-cals-amount {
-  width: 56px;
+.is-mobile .k-cals-ghost-box {
   font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
+}
+.is-mobile .k-cals-ghost {
+  height: 36px;
+  line-height: 36px;
 }
 .is-mobile .k-cals .k-cals-grip {
   width: 28px;

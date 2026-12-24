@@ -8,6 +8,7 @@ const CUSTOM_CATEGORY = "직접 추가";
 const RECENT_LIMIT = 8;
 const RESULT_LIMIT = 60;
 const STEP_SAVE_MS = 600; // 화살표를 마지막으로 누르고 저장하기까지
+const GHOST_MAX = 8; // 숫자 입력칸에 넣을 수 있는 글자 수
 const GOAL_SAVE_MS = 250; // 목표 칸을 벗어나고 저장하기까지. 바로 다시 그리면 그때 누르던 버튼의 클릭이 사라짐
 
 // ─────────────────────────────── 날짜·숫자 유틸
@@ -31,6 +32,13 @@ function parseAmount(text) {
   const n = tidy(+t);
   return n > 0 ? n : null;
 }
+// 기록마다 고치는 칼로리·단백질: "320", "1,500", "6.5", "0" → 숫자. 숫자가 아니면 null
+function parseValue(text) {
+  const t = String(text).trim();
+  if (/^\d{1,3}(,\d{3})+$/.test(t)) return +t.replace(/,/g, "");
+  return /^0+$/.test(t) ? 0 : parseAmount(t);
+}
+const round1 = (n) => Math.round(n * 10) / 10;
 // 목표 칼로리: "2000", "2,000" → 숫자. 1 이상의 정수가 아니면 null
 function parseGoal(text) {
   const t = String(text).trim().replace(/,/g, "");
@@ -49,6 +57,7 @@ function parseGoalRange(text) {
 // g·ml 은 양을, 나머지(그릇, 알, 개…)는 수량을 입력
 const isWeight = (unit) => /^(g|ml)$/i.test(unit);
 const kcalFor = (food, amount) => Math.round((amount / food.base) * food.kcal);
+const proteinFor = (food, amount) => (food?.protein == null ? null : tidy((amount / food.base) * food.protein));
 // 추가할 때 바로 들어가는 양
 const defaultAmount = (unit) => (isWeight(unit) ? 100 : 1);
 const newEntry = (f) => {
@@ -56,15 +65,43 @@ const newEntry = (f) => {
   if (f.id != null) return { id: f.id, amount };
   return { name: f.name, amount, unit: f.unit, kcal: kcalFor(f, amount) };
 };
-// 기록을 화면에 보여줄 값으로. 이름·단위·kcal 는 음식 목록에서 찾아 계산
+// 기록을 화면에 보여줄 값으로. 이름·단위·kcal·단백질은 음식 목록에서 찾아 계산. protein 이 null 이면 모르는 값
 function viewOf(entry, foods) {
-  if (entry.raw != null) return { name: entry.raw, unit: "", kcal: 0 };
-  if (entry.id == null) return { name: entry.name, unit: entry.unit, kcal: entry.kcal }; // 예전 형식
+  if (entry.raw != null) return { name: entry.raw, unit: "", kcal: 0, protein: 0 };
+  if (entry.id == null) {
+    // 예전 형식
+    const f = foods.find((x) => x.name === entry.name && x.unit === entry.unit);
+    return { name: entry.name, unit: entry.unit, kcal: entry.kcal, protein: proteinFor(f, entry.amount) };
+  }
   const f = foods.find((x) => x.id === entry.id);
-  if (!f) return { name: `목록에 없는 음식 (id ${entry.id})`, unit: "", kcal: 0, missing: true };
-  return { name: f.name, unit: f.unit, kcal: kcalFor(f, entry.amount) };
+  if (!f) return { name: `목록에 없는 음식 (id ${entry.id})`, unit: "", kcal: entry.kcal ?? 0, protein: entry.protein ?? null, missing: true };
+  return { name: f.name, unit: f.unit, kcal: entry.kcal ?? kcalFor(f, entry.amount), protein: entry.protein ?? proteinFor(f, entry.amount) };
 }
-const totalOf = (list, foods) => (list ?? []).reduce((s, e) => s + viewOf(e, foods).kcal, 0);
+// 기록의 칼로리나 단백질(field)만 따로 고침. value 가 null 이거나 음식 목록의 값과 같으면 목록 값을 따름
+function withValue(entry, field, value, foods) {
+  let next = { ...entry };
+  if (entry.id == null) {
+    // 예전 형식은 음식 목록에 있으면 id 로 바꿈. 없으면 kcal 만 고칠 수 있음
+    const f = foods.find((x) => x.id != null && x.name === entry.name && x.unit === entry.unit);
+    if (!f) return field === "kcal" && value != null ? { ...entry, kcal: value } : entry;
+    next = { id: f.id, amount: entry.amount };
+    if (entry.kcal !== kcalFor(f, entry.amount)) next.kcal = entry.kcal;
+  }
+  delete next[field];
+  const listed = viewOf({ id: next.id, amount: next.amount }, foods)[field];
+  if (value != null && (listed == null || value !== round1(listed))) next[field] = value;
+  return next;
+}
+// 여러 기록의 합. unknown: 단백질을 모르는 음식이 있어 실제 단백질은 더 많을 수 있음
+const sumViews = (views) => ({
+  kcal: views.reduce((s, v) => s + v.kcal, 0),
+  protein: tidy(views.reduce((s, v) => s + (v.protein ?? 0), 0)),
+  unknown: views.some((v) => v.protein == null),
+});
+const totalOf = (list, foods) => sumViews((list ?? []).map((e) => viewOf(e, foods)));
+// "(단 22g)". 모르면 "(단 ?)", 모르는 음식을 뺀 합계면 "(단 22g+)"
+const proteinText = (v) => `(단 ${v.protein == null ? "?" : `${fmt(v.protein)}g${v.unknown ? "+" : ""}`})`;
+const amountsText = (v) => `${fmt(v.kcal)}kcal ${proteinText(v)}`;
 // 예전 형식의 기록을 id 로 바꿈. 이름·단위·kcal 가 음식 목록과 모두 같을 때만 (값이 달라지지 않게)
 // 화면에서 고치는 중인 기록도 함께 바뀌도록 객체를 새로 만들지 않고 고침
 function shorten(data, foods) {
@@ -82,7 +119,13 @@ function shorten(data, foods) {
 }
 // 기록의 양을 바꿈. 예전 형식은 기록 당시의 kcal 비율을 따르되, CSV 와 같은 값이면 CSV 로 계산 (반올림 오차가 쌓이지 않게)
 function withAmount(entry, amount, foods) {
-  if (entry.id != null) return { ...entry, amount };
+  if (entry.id != null) {
+    // 따로 고친 값도 양에 맞춰 늘리거나 줄임
+    const next = { ...entry, amount };
+    if (entry.kcal != null) next.kcal = Math.round((entry.kcal / entry.amount) * amount);
+    if (entry.protein != null) next.protein = round1((entry.protein / entry.amount) * amount);
+    return next;
+  }
   const f = foods.find((x) => x.name === entry.name && x.unit === entry.unit);
   const base = f && kcalFor(f, entry.amount) === entry.kcal ? f : { base: entry.amount, kcal: entry.kcal };
   return { ...entry, amount, kcal: kcalFor(base, amount) };
@@ -92,17 +135,24 @@ function withAmount(entry, amount, foods) {
 //   foods: k-cals/foods.csv     ← 음식 목록 CSV (없으면 기본 위치)
 //   week-start: 일
 //   goal: 1500-2000            ← 하루 목표 칼로리. 2000 은 최대만, 1500- 는 최소만 (없으면 색을 칠하지 않음)
+//   protein: 60                ← 하루 최소 단백질량(g)
 //   2026-12-24: 33 1, 84 200    ← 음식 목록의 id 와 수량
+//   2026-12-24: 9 1 320(10)     ← 이 기록만 320kcal, 단백질 10g. 하나만 고치면 "9 1 320" 또는 "9 1 (10)"
 //   2026-12-23:                 ← 예전 형식도 읽음. 모두 id 로 바뀌면 한 줄로 저장
 //     물냉면 1그릇 385kcal
 const DATE_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})\s*:(.*)$/;
-const ID_ENTRY_RE = /^([1-9]\d*)\s+(\d+(?:\.\d+)?)$/;
+const ID_ENTRY_RE = /^([1-9]\d*)\s+(\d+(?:\.\d+)?)(?:\s+(\d+(?:\.\d+)?))?\s*(?:\(\s*(\d+(?:\.\d+)?)\s*\))?$/;
 const ENTRY_RE = /^(.+)\s+(\d+(?:\.\d+)?)\s*([^\s\d]\S*)\s+(\d+(?:\.\d+)?)\s*kcal$/i;
 
 // 형식이 다른 글도 버리지 않고 raw 로 보관
 function parseEntry(text) {
   const s = ID_ENTRY_RE.exec(text);
-  if (s && +s[2] > 0) return { id: +s[1], amount: +s[2] };
+  if (s && +s[2] > 0) {
+    const entry = { id: +s[1], amount: +s[2] };
+    if (s[3] != null) entry.kcal = +s[3];
+    if (s[4] != null) entry.protein = +s[4];
+    return entry;
+  }
   const e = ENTRY_RE.exec(text);
   if (e && +e[2] > 0) return { name: e[1].trim(), amount: +e[2], unit: e[3], kcal: +e[4] };
   return { raw: text };
@@ -110,7 +160,7 @@ function parseEntry(text) {
 
 function parseSource(source) {
   // head: 날짜보다 위에 있는 줄 (설정·주석). 그대로 다시 씀
-  const data = { head: [], days: new Map(), foods: FOODS_PATH, weekStart: 1, goal: { min: null, max: null } };
+  const data = { head: [], days: new Map(), foods: FOODS_PATH, weekStart: 1, goal: { min: null, max: null, protein: null } };
   let cur = null;
   for (const raw of source.split("\n")) {
     const line = raw.trim();
@@ -138,7 +188,13 @@ function parseSource(source) {
     const gl = /^goal\s*:(.*)$/i.exec(line);
     const goal = gl && parseGoalRange(gl[1]);
     if (goal) {
-      data.goal = goal;
+      Object.assign(data.goal, goal);
+      data.head.push(line);
+      continue;
+    }
+    const pg = /^protein\s*:\s*([\d,]+)\s*g?$/i.exec(line);
+    if (pg && parseGoal(pg[1]) != null) {
+      data.goal.protein = parseGoal(pg[1]);
       data.head.push(line);
       continue;
     }
@@ -151,7 +207,8 @@ function parseSource(source) {
   return data;
 }
 
-const entryLine = (e) => e.raw ?? (e.id != null ? `${e.id} ${e.amount}` : `${e.name} ${e.amount}${e.unit} ${e.kcal}kcal`);
+const adjustText = (e) => (e.kcal == null && e.protein == null ? "" : ` ${e.kcal ?? ""}${e.protein == null ? "" : `(${e.protein})`}`);
+const entryLine = (e) => e.raw ?? (e.id != null ? `${e.id} ${e.amount}${adjustText(e)}` : `${e.name} ${e.amount}${e.unit} ${e.kcal}kcal`);
 
 function serialize(data) {
   const out = [...data.head];
@@ -221,11 +278,12 @@ const moveEntry = (key, index, old, to) => (data) => {
   list.splice(to, 0, ...list.splice(i, 1));
 };
 
-// 최소·최대가 모두 null 이면 목표를 지움
+// null 인 목표는 지움
 const setGoal = (goal) => (data) => {
   data.goal = goal;
-  data.head = data.head.filter((line) => !/^goal\s*:/i.test(line));
+  data.head = data.head.filter((line) => !/^(goal|protein)\s*:/i.test(line));
   if (goal.min != null || goal.max != null) data.head.push(`goal: ${goal.min != null ? `${goal.min}-` : ""}${goal.max ?? ""}`);
+  if (goal.protein != null) data.head.push(`protein: ${goal.protein}`);
 };
 
 // ─────────────────────────────── 음식 CSV
@@ -254,8 +312,8 @@ function parseCsv(text, delim) {
 }
 const quoteField = (v, delim) => (v.includes(delim) || /["\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 
-const COLUMNS = { name: ["음식", "이름", "음식명"], category: ["분류"], base: ["기준량"], unit: ["단위"], kcal: ["kcal", "칼로리"] };
-const COLUMN_ORDER = ["name", "category", "base", "unit", "kcal"];
+const COLUMNS = { name: ["음식", "이름", "음식명"], category: ["분류"], base: ["기준량"], unit: ["단위"], kcal: ["kcal", "칼로리"], protein: ["단백질(g)", "단백질", "단백질(gram)", "protein"] };
+const COLUMN_ORDER = ["name", "category", "base", "unit", "kcal", "protein"];
 
 // 구분자와 열 순서. 첫 줄에 음식·kcal 제목이 없으면 기본 순서로 읽음
 function csvLayout(text) {
@@ -268,6 +326,28 @@ function csvLayout(text) {
   if (!hasHeader) COLUMN_ORDER.forEach((key, i) => (col[key] = i));
   col.id = hasHeader ? head.indexOf("id") : -1;
   return { delim, col, hasHeader, width: hasHeader ? head.length : COLUMN_ORDER.length };
+}
+
+const rowsToCsv = (text, rows, delim) => {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  return bom + rows.map((r) => r.map((v) => quoteField(v, delim)).join(delim) + eol).join("");
+};
+
+// 단백질 열이 없던 예전 CSV 에 열을 덧붙임. 기본 목록과 이름·기준량·단위가 같은 음식만 값을 채우고 나머지는 빈칸
+// 이미 열이 있으면 그대로 돌려줌 (비워 둔 값을 다시 채우지 않게)
+function withProtein(text) {
+  const { delim, col, hasHeader, width } = csvLayout(text);
+  const rows = parseCsv(text.replace(/^\uFEFF/, ""), delim);
+  const at = hasHeader ? width : COLUMN_ORDER.indexOf("protein");
+  if (!rows.length || (hasHeader ? col.protein >= 0 : rows.some((r) => r.length > at))) return text;
+  const defaults = new Map(parseFoods(DEFAULT_FOODS).map((f) => [`${f.name}/${f.base}/${f.unit}`, f.protein]));
+  rows.forEach((r, i) => {
+    while (r.length < at) r.push("");
+    const key = `${r[col.name]}/${+(r[col.base] || 1)}/${(r[col.unit] ?? "").replace(/\s+/g, "") || "개"}`;
+    r.splice(at, 0, hasHeader && i === 0 ? COLUMNS.protein[0] : String(defaults.get(key) ?? ""));
+  });
+  return rowsToCsv(text, rows, delim);
 }
 
 const idOf = (v) => (/^[1-9]\d*$/.test(v ?? "") ? +v : null);
@@ -289,10 +369,7 @@ function withIds(text) {
     }
     used.add(idOf(r[at]));
   }
-  if (!changed) return text;
-  const eol = text.includes("\r\n") ? "\r\n" : "\n";
-  const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
-  return bom + [head, ...rows].map((r) => r.map((v) => quoteField(v, delim)).join(delim) + eol).join("");
+  return changed ? rowsToCsv(text, [head, ...rows], delim) : text;
 }
 
 function parseFoods(text) {
@@ -305,29 +382,34 @@ function parseFoods(text) {
     const base = get("base") === "" ? 1 : +get("base");
     const unit = get("unit").replace(/\s+/g, "") || "개";
     if (!name || !(kcal >= 0) || !(base > 0)) continue;
-    foods.push({ id: col.id >= 0 ? idOf(r[col.id]) : null, name, category: get("category"), base, unit, kcal });
+    // 비었으면 모르는 값(null). 0kcal 음식은 단백질도 없음
+    const p = get("protein") === "" ? NaN : +get("protein").replace(/g$/i, "");
+    const protein = p >= 0 ? p : kcal === 0 ? 0 : null;
+    foods.push({ id: col.id >= 0 ? idOf(r[col.id]) : null, name, category: get("category"), base, unit, kcal, protein });
   }
   return foods;
 }
 
+const prepareCsv = (text) => withIds(withProtein(text));
+
 // CSV 끝에 음식 한 줄 추가 (열 순서·구분자·줄바꿈은 파일에 맞춤). 새 id 를 food.id 에 넣음
 // minId: 기록에 남아 있는 가장 큰 id. 목록에서 지운 음식의 id 를 다시 쓰지 않게
 function appendFood(source, food, minId = 0) {
-  const text = withIds(source);
+  const text = prepareCsv(source);
   food.id = parseFoods(text).reduce((m, f) => Math.max(m, f.id), minId) + 1;
   const { delim, col, width } = csvLayout(text);
   const row = Array(width).fill("");
-  for (const key of ["id", ...COLUMN_ORDER]) if (col[key] >= 0) row[col[key]] = quoteField(String(food[key]), delim);
+  for (const key of ["id", ...COLUMN_ORDER]) if (col[key] >= 0) row[col[key]] = quoteField(String(food[key] ?? ""), delim);
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
   return text + (text && !text.endsWith("\n") ? eol : "") + row.join(delim) + eol;
 }
 
-// 음식 파일. 없으면 기본 목록으로 만들고, 있으면 빠진 id 만 채움
+// 음식 파일. 없으면 기본 목록으로 만들고, 있으면 빠진 id 와 단백질 열만 채움
 async function foodsFile(app, path, hasIds) {
   const found = app.vault.getAbstractFileByPath(path);
   if (found instanceof TFile) {
     const text = await app.vault.read(found);
-    if (withIds(text) !== text) await app.vault.process(found, withIds);
+    if (prepareCsv(text) !== text) await app.vault.process(found, prepareCsv);
     return found;
   }
   if (found || (await app.vault.adapter.exists(path))) throw new Error(`${path} 파일을 읽을 수 없어요.`);
@@ -359,14 +441,14 @@ function recentFoods(data, foods) {
       if (e.raw != null || v.missing || out.has(v.name)) continue;
       const base = defaultAmount(v.unit);
       const food = foods.find((f) => (e.id != null ? f.id === e.id : f.name === e.name));
-      out.set(v.name, food ?? { name: e.name, category: "", base, unit: e.unit, kcal: withAmount(e, base, []).kcal });
+      out.set(v.name, food ?? { name: e.name, category: "", base, unit: e.unit, kcal: withAmount(e, base, []).kcal, protein: null });
       if (out.size >= RECENT_LIMIT) return [...out.values()];
     }
   }
   return [...out.values()];
 }
 
-const perText = (f) => `${f.base}${f.unit} ${fmt(f.kcal)}kcal`;
+const perText = (f) => `${f.base}${f.unit} ${amountsText(f)}`;
 
 // ─────────────────────────────── 기간 (한 열 = 한 주, 한 줄 = 요일)
 const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
@@ -436,9 +518,92 @@ function dragToScroll(scroll) {
   });
 }
 
+// ─────────────────────────────── 숫자 입력칸
+// 글자처럼 보이다가 마우스를 올리거나 입력할 때만 배경이 생기는 칸. 폭은 글자 수에 맞춰 바뀜
+// 최소 폭은 한 글자, placeholder 가 있으면 placeholder 의 폭 (styles.css)
+// 폭 때문에 <input> 대신 contenteditable 을 쓰고, value·select() 를 붙여 <input> 처럼 다룸
+// Enter 는 칸을 벗어나고, Esc 는 onCancel 뒤에 벗어남
+//   clearable: 마우스를 올리거나 입력할 때 오른쪽에 x 를 보일지. 누르면 onClear
+//   cls: 칸과 x 를 감싼 상자에 붙일 클래스
+function ghostField(parent, { cls, label, value, placeholder, integer, clearable = false, onCancel, onClear }) {
+  const box = parent.createSpan({ cls: `k-cals-ghost-box${cls ? ` ${cls}` : ""}`, attr: { "data-placeholder": placeholder ?? "" } });
+  const el = box.createSpan({
+    cls: "k-cals-ghost",
+    attr: {
+      contenteditable: "plaintext-only",
+      role: "textbox",
+      tabindex: "0",
+      inputmode: integer ? "numeric" : "decimal",
+      enterkeyhint: "done",
+      autocapitalize: "off",
+      spellcheck: "false",
+      "aria-label": label,
+      "data-placeholder": placeholder ?? "\u200b", // 비어도 높이와 줄 맞춤이 유지되게
+    },
+  });
+  const selection = () => el.ownerDocument.getSelection();
+  const selectText = (toEnd) => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    if (toEnd) range.collapse(false);
+    selection().removeAllRanges();
+    selection().addRange(range);
+  };
+  const isFocused = () => el.ownerDocument.activeElement === el;
+  Object.defineProperty(el, "value", {
+    get: () => el.textContent.replace(/\s+/g, " ").trim(),
+    set: (v) => {
+      el.textContent = v ?? "";
+      if (isFocused()) selectText(true);
+    },
+  });
+  el.select = () => selectText(false);
+  el.value = value;
+
+  // 길게 붙여넣어도 줄이 깨지지 않게
+  el.addEventListener("beforeinput", (ev) => {
+    if (!ev.inputType.startsWith("insert") || ev.isComposing) return;
+    const text = ev.data ?? ev.dataTransfer?.getData("text/plain") ?? "";
+    if (/^insert(LineBreak|Paragraph)$/.test(ev.inputType) || el.textContent.length - selection().toString().length + text.length > GHOST_MAX) ev.preventDefault();
+  });
+  el.addEventListener("input", (ev) => {
+    if (ev.isComposing) return;
+    if (!el.value) el.replaceChildren(); // 지운 뒤 남는 <br> 을 없애 placeholder 가 보이게
+    else if (/[\r\n]/.test(el.textContent)) el.value = el.value;
+  });
+  el.addEventListener("keydown", (ev) => {
+    if (ev.isComposing || (ev.key !== "Enter" && ev.key !== "Escape")) return;
+    ev.preventDefault();
+    if (ev.key === "Escape") onCancel?.();
+    el.blur();
+  });
+  // 처음 누르면 전체 선택. 누를 때 커서가 놓이면서 선택이 풀리므로 뗀 뒤에 다시 선택
+  let entering = false;
+  el.addEventListener("pointerdown", () => (entering = !isFocused()));
+  el.addEventListener("focus", () => el.select());
+  el.addEventListener("click", () => {
+    if (entering && selection().isCollapsed) el.select();
+    entering = false;
+  });
+  el.addEventListener("blur", () => {
+    if (el.contains(selection().anchorNode)) selection().removeAllRanges(); // 벗어난 뒤 선택 표시가 남지 않게
+  });
+
+  if (clearable) {
+    box.addClass("is-clearable");
+    // 키보드로는 칸을 비우면 되므로 탭 순서에서 뺌
+    const clear = box.createEl("button", { cls: "k-cals-ghost-clear clickable-icon", attr: { "aria-label": `${label} 지우기`, type: "button", tabindex: "-1" } });
+    setIcon(clear, "x");
+    clear.addEventListener("pointerdown", (ev) => ev.preventDefault()); // 입력 중이던 포커스를 뺏지 않게
+    clear.addEventListener("mousedown", (ev) => ev.preventDefault());
+    clear.addEventListener("click", () => onClear?.());
+  }
+  return el;
+}
+
 // ─────────────────────────────── 화면
 // `${path}:${lineStart}` → { year, weeks, day, scroll, edit, savedAt }. 저장 후 다시 그려져도 보던 화면 유지
-// edit: 입력 중인 수량 칸 { key, index, value }. 다른 칸을 저장하느라 다시 그려져도 이어서 입력
+// edit: 입력 중인 칸 { key, index, field, value }. 다른 칸을 저장하느라 다시 그려져도 이어서 입력
 const viewState = new Map();
 const REDRAW_MS = 1500; // 저장 뒤 이 시간 안에 다시 그려지면 저장 때문으로 봄
 
@@ -471,8 +636,8 @@ function render(plugin, el, source, ctx) {
   root.addEventListener("mousedown", (e) => e.stopPropagation());
   root.addEventListener("click", (e) => e.stopPropagation());
   // 수량 입력 중의 키·붙여넣기가 노트 편집기로 넘어가지 않도록
-  for (const t of ["keydown", "keypress", "keyup", "beforeinput", "input", "copy", "cut", "paste"]) {
-    root.addEventListener(t, (e) => e.target.tagName === "INPUT" && e.stopPropagation());
+  for (const t of ["keydown", "keypress", "keyup", "beforeinput", "input", "compositionstart", "compositionupdate", "compositionend", "copy", "cut", "paste"]) {
+    root.addEventListener(t, (e) => e.target.closest?.(".k-cals-ghost") && e.stopPropagation());
   }
 
   // 블록에 저장. 성공하면 true
@@ -555,56 +720,42 @@ function render(plugin, el, source, ctx) {
     state.day ? drawDay(state.day) : drawColumns();
   }
 
-  // 하루 목표 칼로리: 최소 ~ 최대. Enter 나 두 칸을 모두 벗어나면 저장, 비운 쪽은 제한 없음
+  // 하루 목표: 칼로리 최소 ~ 최대, 최소 단백질. Enter 나 칸을 모두 벗어나면 저장, 비운 쪽은 제한 없음
   function goalInput(head) {
-    const wrap = head.createDiv({ cls: "k-cals-goal", attr: { role: "group", "aria-label": "하루 목표 칼로리" } });
-    wrap.createSpan({ cls: "k-cals-goal-label", text: "목표" });
+    const wrap = head.createDiv({ cls: "k-cals-goal", attr: { role: "group", "aria-label": "하루 목표" } });
+    wrap.createSpan({ text: "목표" });
     const saved = data.goal;
-    const field = (value, name) => {
-      const input = wrap.createEl("input", {
-        cls: "k-cals-goal-input",
-        attr: { type: "text", inputmode: "numeric", enterkeyhint: "done", autocomplete: "off", maxlength: "6", placeholder: name, "aria-label": `하루 목표 ${name} (kcal)` },
-      });
-      input.value = value ?? "";
-      return input;
-    };
-    const minEl = field(saved.min, "최소");
+    const field = (value, placeholder, label) => ghostField(wrap, { label, value, placeholder, integer: true, onCancel: () => reset() });
+    const minEl = field(saved.min, "최소", "하루 목표 최소 칼로리 (kcal)");
     wrap.createSpan({ text: "~" });
-    const maxEl = field(saved.max, "최대");
+    const maxEl = field(saved.max, "최대", "하루 목표 최대 칼로리 (kcal)");
+    wrap.createSpan({ cls: "k-cals-goal-protein", text: "단백질" });
+    const proteinEl = field(saved.protein, "최소", "하루 최소 단백질량 (g)");
+    wrap.createSpan({ text: "g" });
+    const inputs = [[minEl, "min"], [maxEl, "max"], [proteinEl, "protein"]];
     const reset = () => {
-      minEl.value = saved.min ?? "";
-      maxEl.value = saved.max ?? "";
+      for (const [el, key] of inputs) el.value = saved[key] ?? "";
     };
     const isValid = (input) => !input.value.trim() || parseGoal(input.value) != null;
-    for (const input of [minEl, maxEl]) {
+    for (const [input] of inputs) {
       input.addEventListener("focus", () => {
         state.edit = { key: "goal" }; // 입력하는 동안 음식 목록이 바뀌어도 다시 그리지 않게
-        input.select();
       });
       input.addEventListener("input", () => input.toggleClass("is-invalid", !isValid(input)));
-      input.addEventListener("keydown", (ev) => {
-        if (ev.isComposing) return;
-        if (ev.key === "Escape") reset();
-        if (ev.key === "Enter" || ev.key === "Escape") {
-          ev.preventDefault();
-          input.blur();
-        }
-      });
       input.addEventListener("blur", () => {
         setTimeout(() => {
           if (document.hasFocus() && wrap.contains(document.activeElement)) return; // 옆 칸으로 옮겨 이어서 입력
           if (state.edit?.key === "goal") state.edit = null;
           if (!input.isConnected) return; // 입력 중에 다시 그려져 사라진 칸
-          if (!isValid(minEl)) minEl.value = saved.min ?? "";
-          if (!isValid(maxEl)) maxEl.value = saved.max ?? "";
-          let goal = { min: parseGoal(minEl.value), max: parseGoal(maxEl.value) };
+          for (const [el, key] of inputs) if (!isValid(el)) el.value = saved[key] ?? "";
+          let goal = Object.fromEntries(inputs.map(([el, key]) => [key, parseGoal(el.value)]));
           if (goal.min != null && goal.max != null && goal.min > goal.max) {
             new Notice("목표 최소값이 최대값보다 커서 저장하지 않았어요.");
             reset();
             goal = saved;
           }
-          for (const el of [minEl, maxEl]) el.removeClass("is-invalid");
-          if (goal.min !== data.goal.min || goal.max !== data.goal.max) setTimeout(() => commit(setGoal(goal)), GOAL_SAVE_MS);
+          for (const [el] of inputs) el.removeClass("is-invalid");
+          if (inputs.some(([, key]) => goal[key] !== data.goal[key])) setTimeout(() => commit(setGoal(goal)), GOAL_SAVE_MS);
         }, 0);
       });
     }
@@ -638,7 +789,7 @@ function render(plugin, el, source, ctx) {
       rec.addEventListener("click", () =>
         openAdd(rec, dateKey(new Date()), "오늘 먹은 음식", (e) => {
           const v = viewOf(e, foods);
-          new Notice(`${v.name} ${e.amount}${v.unit} · ${fmt(v.kcal)}kcal 기록했어요.`);
+          new Notice(`${v.name} ${e.amount}${v.unit} · ${amountsText(v)} 기록했어요.`);
         })
       );
     }
@@ -658,29 +809,35 @@ function render(plugin, el, source, ctx) {
       for (const d of week) {
         const k = dateKey(d);
         const list = data.days.get(k);
-        const total = totalOf(list, foods);
+        const sum = totalOf(list, foods);
+        const total = sum.kcal;
         const missing = !!list?.some((e) => viewOf(e, foods).missing);
         const kcal = !list?.length ? "" : missing && !total ? "?" : fmt(total); // 기록이 없으면 빈칸
         if (!inPeriod(d)) {
           col.createDiv({ cls: "k-cals-cell is-outside" });
           continue;
         }
-        // 지난 날만 목표와 비교 (오늘은 아직 더 먹을 수 있음). 목록에 없는 음식이 있으면 실제 합계는 더 크므로 초과만 판단
-        const { min, max } = data.goal;
-        const judged = (min != null || max != null) && !!kcal && k < today;
+        // 지난 날만 목표와 비교 (오늘은 아직 더 먹을 수 있음). 목록에 없는 음식이 있거나 단백질을 모르면 실제 합계는 더 크므로,
+        // 확실히 벗어난 것만 빨강, 확실히 지킨 것만 초록
+        const { min, max, protein } = data.goal;
+        const judged = (min != null || max != null || protein != null) && !!kcal && k < today;
         const over = judged && max != null && total > max;
         const under = judged && !missing && min != null && total < min;
-        const within = judged && !missing && !over && !under;
+        const lacking = judged && protein != null && Math.round(sum.protein) < protein; // 화면에 보이는 반올림한 값으로 비교
+        const short = lacking && !sum.unknown;
+        const off = over || under || short;
+        const within = judged && !missing && !off && !lacking;
+        const verdict = [over && "목표 초과", under && "목표 미달", short && "단백질 부족", within && "목표 달성"].filter(Boolean);
         // 날짜는 툴팁으로 (Obsidian 은 aria-label 을 툴팁으로 보여줌)
         const date = `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW_NAMES[d.getDay()]})`;
         const cell = col.createDiv({
           cls: "k-cals-cell",
           text: kcal,
-          attr: { role: "button", tabindex: "0", "aria-label": `${date}${kcal ? ` · ${kcal}kcal` : ""}${over ? " · 목표 초과" : under ? " · 목표 미달" : within ? " · 목표 달성" : ""}${missing ? " · 목록에 없는 음식 있음" : ""}` },
+          attr: { role: "button", tabindex: "0", "aria-label": `${date}${kcal ? ` · ${kcal}kcal ${proteinText(sum)}` : ""}${verdict.map((t) => ` · ${t}`).join("")}${missing ? " · 목록에 없는 음식 있음" : ""}` },
         });
         cell.toggleClass("is-today", k === today);
         cell.toggleClass("is-empty", !kcal);
-        cell.toggleClass("is-off", over || under);
+        cell.toggleClass("is-off", off);
         cell.toggleClass("is-within", within);
         const open = () => {
           state.day = k;
@@ -717,7 +874,7 @@ function render(plugin, el, source, ctx) {
     const vault = plugin.app.vault;
     const hasIds = [...data.days.values()].flat().some((e) => e.id != null);
     const file = prepare ? await foodsFile(plugin.app, data.foods, hasIds) : vault.getAbstractFileByPath(data.foods);
-    foods = file instanceof TFile ? parseFoods(await vault.read(file)) : [];
+    foods = file instanceof TFile ? parseFoods(withProtein(await vault.read(file))) : [];
     (plugin.foodsCache ??= new Map()).set(data.foods, foods);
     return file;
   }
@@ -732,7 +889,7 @@ function render(plugin, el, source, ctx) {
     if (!state.edit && !root.querySelector(".is-sorting")) draw();
   }
 
-  // 목록의 수량 칸. 입력하는 동안 kcal 를 미리 보여주고, Enter 나 칸을 벗어나면 저장
+  // 목록의 수량 칸. 입력하는 동안 kcal·단백질을 미리 보여주고, Enter 나 칸을 벗어나면 저장
   function amountInput(row, key, i, e, v, onPreview) {
     const wrap = row.createDiv({ cls: "k-cals-row-amount" });
     const box = wrap.createDiv({ cls: "k-cals-stepper" });
@@ -747,7 +904,8 @@ function render(plugin, el, source, ctx) {
         else if (s) clearTimeout(s.timer);
         state.step = { key, index: i, entry: e, amount, timer: setTimeout(() => commit(() => {}), STEP_SAVE_MS) };
         input.value = String(amount);
-        if (state.edit) state.edit.value = input.value;
+        const ed = state.edit; // 이 수량 칸을 입력하던 중이면 이어서 쓸 값도 맞춤
+        if (ed?.key === key && ed.index === i && ed.field === "amount") ed.value = input.value;
         sync();
       });
       b.addEventListener("pointerdown", (ev) => ev.preventDefault()); // 입력 중이던 포커스를 뺏지 않게
@@ -755,47 +913,38 @@ function render(plugin, el, source, ctx) {
       return b;
     };
     const dec = arrow("chevron-left", `${v.name} ${by}${v.unit} 줄이기`, -by);
-    const input = box.createEl("input", {
-      cls: "k-cals-amount",
-      attr: { type: "text", inputmode: "decimal", enterkeyhint: "done", autocomplete: "off", "aria-label": `${v.name} ${isWeight(v.unit) ? "양" : "수량"}` },
+    const pending = state.step?.key === key && state.step.index === i ? state.step.amount : null;
+    const input = ghostField(box, {
+      label: `${v.name} ${isWeight(v.unit) ? "양" : "수량"}`,
+      value: String(pending ?? e.amount),
+      onCancel: () => {
+        if (state.step) clearTimeout(state.step.timer);
+        state.step = null;
+        input.value = String(e.amount);
+      },
     });
     arrow("chevron-right", `${v.name} ${by}${v.unit} 늘리기`, by);
     wrap.createSpan({ cls: "k-cals-unit", text: v.unit });
-    const pending = state.step?.key === key && state.step.index === i ? state.step.amount : null;
-    input.value = String(pending ?? e.amount);
     const sync = () => {
       const n = parseAmount(input.value);
       input.toggleClass("is-invalid", n == null);
       dec.disabled = (n ?? e.amount) <= by;
-      onPreview(n == null || n === e.amount ? v.kcal : viewOf(withAmount(e, n, foods), foods).kcal);
+      onPreview(n == null || n === e.amount ? v : viewOf(withAmount(e, n, foods), foods));
     };
     if (pending != null) queueMicrotask(sync); // 줄을 다 그린 뒤
     else dec.disabled = e.amount <= by;
     input.addEventListener("focus", () => {
-      state.edit = { key, index: i, value: input.value };
-      input.select();
+      state.edit = { key, index: i, field: "amount", value: input.value };
     });
     input.addEventListener("input", () => {
-      state.edit = { key, index: i, value: input.value };
+      state.edit = { key, index: i, field: "amount", value: input.value };
       sync();
-    });
-    input.addEventListener("keydown", (ev) => {
-      if (ev.isComposing) return;
-      if (ev.key === "Escape") {
-        if (state.step) clearTimeout(state.step.timer);
-        state.step = null;
-        input.value = String(e.amount);
-      }
-      if (ev.key === "Enter" || ev.key === "Escape") {
-        ev.preventDefault();
-        input.blur();
-      }
     });
     input.addEventListener("blur", () => {
       // 다시 그려지면서 사라진 칸이면 새 칸에서 이어서 입력하므로 저장하지 않음
       setTimeout(() => {
         if (!input.isConnected && Date.now() - (state.savedAt ?? 0) < REDRAW_MS) return;
-        if (state.edit?.key === key && state.edit.index === i) state.edit = null;
+        if (state.edit?.key === key && state.edit.index === i && state.edit.field === "amount") state.edit = null;
         const n = parseAmount(input.value);
         if (n != null && n !== e.amount) return void commit(replaceEntry(key, i, e, withAmount(e, n, foods)));
         input.value = String(e.amount);
@@ -804,17 +953,98 @@ function render(plugin, el, source, ctx) {
     });
     // 다른 칸을 저장해서 다시 그려진 경우: 입력하던 칸과 값을 되살림
     const ed = state.edit;
-    if (ed?.key === key && ed.index === i && Date.now() - (state.savedAt ?? 0) < REDRAW_MS) {
+    if (ed?.key === key && ed.index === i && ed.field === "amount" && Date.now() - (state.savedAt ?? 0) < REDRAW_MS) {
       const value = ed.value;
       setTimeout(() => {
         if (!input.isConnected) return;
         input.focus();
         if (value === input.value) return;
         input.value = value;
-        state.edit = { key, index: i, value };
+        state.edit = { key, index: i, field: "amount", value };
         sync();
       }, 0);
     }
+  }
+
+  // 목록의 칼로리·단백질 칸 (field: "kcal" | "protein"). 이 기록의 값만 고치고, 비우면 음식 목록의 값으로 돌아감
+  // 돌려주는 함수는 수량을 고치는 동안 미리보기 값을 보여줌
+  function valueInput(parent, key, i, e, v, field, onPreview) {
+    const show = (n) => (n == null ? "" : field === "kcal" ? fmt(n) : String(round1(n)));
+    const label = `${v.name} ${field === "kcal" ? "칼로리 (kcal)" : "단백질 (g)"}`;
+    const adjusted = e.id != null && e[field] != null;
+    let shown = show(v[field]);
+    let dirty = false; // 직접 입력했는지. 아니면 수량에 따라 값이 바뀌어도 그대로 따라감
+    const input = ghostField(parent, {
+      cls: `is-${field}`,
+      label: adjusted ? `${label} · 고친 값 (비우면 원래대로)` : label,
+      value: shown,
+      placeholder: "?",
+      clearable: adjusted, // 고친 값이 있을 때만
+      onCancel: () => reset(),
+      onClear: () => {
+        dirty = false;
+        if (state.edit?.key === key && state.edit.index === i && state.edit.field === field) state.edit = null;
+        save(null);
+      },
+    });
+    const remember = () => (state.edit = { key, index: i, field, value: input.value, dirty });
+    const sync = () => {
+      const n = parseValue(input.value);
+      input.toggleClass("is-invalid", n == null && !!input.value.trim());
+      if (n != null) onPreview({ [field]: n });
+    };
+    input.addEventListener("focus", () => {
+      remember();
+    });
+    input.addEventListener("input", () => {
+      dirty = true;
+      remember();
+      sync();
+    });
+    const reset = () => {
+      dirty = false;
+      input.value = shown;
+      input.removeClass("is-invalid");
+      onPreview(null);
+    };
+    // value 가 null 이면 고친 값을 없앰
+    const save = (value) => {
+      // 화살표로 바꾸고 아직 저장하지 않은 수량이 있으면 함께 저장
+      const step = state.step?.key === key && state.step.index === i ? state.step : null;
+      if (step) {
+        clearTimeout(step.timer);
+        state.step = null;
+      }
+      const now = step ? withAmount(e, step.amount, foods) : e;
+      commit(replaceEntry(key, i, e, withValue(now, field, value, foods)));
+    };
+    input.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (!input.isConnected && Date.now() - (state.savedAt ?? 0) < REDRAW_MS) return; // 새 칸에서 이어서 입력
+        if (state.edit?.key === key && state.edit.index === i && state.edit.field === field) state.edit = null;
+        const text = input.value.trim();
+        const n = parseValue(text);
+        if (!dirty || text === shown || (text && n == null)) return reset();
+        save(n == null ? null : field === "kcal" ? Math.round(n) : round1(n));
+      }, 0);
+    });
+    // 다른 칸을 저장해서 다시 그려진 경우: 입력하던 칸으로 돌아감. 고치던 값은 되살림
+    const ed = state.edit;
+    if (ed?.key === key && ed.index === i && ed.field === field && Date.now() - (state.savedAt ?? 0) < REDRAW_MS) {
+      setTimeout(() => {
+        if (!input.isConnected) return;
+        input.focus();
+        if (!ed.dirty) return;
+        input.value = ed.value;
+        dirty = true;
+        remember();
+        sync();
+      }, 0);
+    }
+    return (view) => {
+      shown = show(view[field]);
+      if (!dirty) input.value = shown;
+    };
   }
 
   // 줄 왼쪽 손잡이: 끌거나 ↑↓ 키로 순서 변경
@@ -898,8 +1128,17 @@ function render(plugin, el, source, ctx) {
     head.createSpan({ cls: "k-cals-title is-day", text: `${yearText}${m}월 ${d}일 (${DOW_NAMES[new Date(y, m - 1, d).getDay()]})` });
 
     const sum = root.createDiv({ cls: "k-cals-total" });
-    const sumEl = sum.createSpan({ cls: "k-cals-total-num", text: fmt(totalOf(list, foods)) });
+    const sumEl = sum.createSpan({ cls: "k-cals-total-num" });
     sum.createSpan({ text: "kcal" });
+    const sumProteinEl = sum.createSpan({ cls: "k-cals-total-num k-cals-total-protein", attr: { "aria-label": "단백질" } }); // 글자 대신 툴팁으로
+    sum.createSpan({ text: "g" });
+    const views = list.map((e) => viewOf(e, foods)); // 수량을 고치는 동안에는 미리보기 값
+    const showSum = () => {
+      const s = sumViews(views);
+      sumEl.setText(fmt(s.kcal));
+      sumProteinEl.setText(`${fmt(s.protein)}${s.unknown ? "+" : ""}`); // +: 단백질을 모르는 음식을 뺀 합계
+    };
+    showSum();
 
     const box = root.createDiv({ cls: "k-cals-list" });
     if (!list.length) box.createDiv({ cls: "k-cals-empty", text: "아직 기록이 없어요." });
@@ -911,17 +1150,36 @@ function render(plugin, el, source, ctx) {
         row.createSpan({ cls: "k-cals-row-name", text: e.raw, attr: { "aria-label": "형식이 달라 합계에서 뺐어요" } });
         return;
       }
-      const v = viewOf(e, foods);
+      const v = views[i];
       row.toggleClass("is-raw", !!v.missing);
       row.createSpan({ cls: "k-cals-row-name", text: v.name });
+      let current = v; // 수량을 고치는 동안에는 미리보기 값
+      const updates = [];
       if (!editable) row.createSpan({ cls: "k-cals-row-amount", text: `${e.amount}${v.unit}` });
       else {
-        amountInput(row, key, i, e, v, (kcal) => {
-          kcalEl.setText(`${fmt(kcal)}kcal`);
-          sumEl.setText(fmt(totalOf(list, foods) - v.kcal + kcal));
+        amountInput(row, key, i, e, v, (next) => {
+          current = next;
+          for (const update of updates) update(next);
+          views[i] = next;
+          showSum();
         });
       }
-      const kcalEl = row.createSpan({ cls: "k-cals-row-kcal", text: v.missing ? "?" : `${fmt(v.kcal)}kcal` });
+      const values = row.createSpan({ cls: "k-cals-row-kcal" });
+      if (!editable || v.missing) values.setText(v.missing && e.kcal == null ? "?" : amountsText(v));
+      else {
+        const preview = (patch) => {
+          views[i] = { ...current, ...patch };
+          showSum();
+        };
+        // 음식 목록에 없는 예전 형식의 기록은 단백질을 적을 곳이 없음
+        const hasFood = e.id != null || foods.some((f) => f.id != null && f.name === e.name && f.unit === e.unit);
+        updates.push(valueInput(values, key, i, e, v, "kcal", preview));
+        values.createSpan({ text: hasFood ? "kcal (단" : `kcal ${proteinText(v)}` });
+        if (hasFood) {
+          updates.push(valueInput(values, key, i, e, v, "protein", preview));
+          values.createSpan({ text: "g)" });
+        }
+      }
       if (!editable) return;
       // 삭제: 잘못 누르지 않게 한 번 더 눌러야 지움
       const del = iconButton(row, "x", `${v.name} 삭제`, () => {
@@ -1099,6 +1357,8 @@ class FoodModal extends Modal {
     });
     const unitEl = this.field(c, "단위", { placeholder: "개, 그릇, 인분…" }, "개");
     const kcalEl = this.field(c, "", { inputmode: "decimal", placeholder: "0" });
+    const proteinEl = this.field(c, "", { inputmode: "decimal", placeholder: "모르면 비워두세요" });
+    const proteinLabel = proteinEl.parentElement.querySelector(".k-cals-label");
     const kcalLabel = kcalEl.parentElement.querySelector(".k-cals-label");
     const sync = () => {
       for (const [b, v] of segs) {
@@ -1106,7 +1366,9 @@ class FoodModal extends Modal {
         b.setAttribute("aria-pressed", String(v === weight));
       }
       unitEl.parentElement.toggleClass("is-hidden", weight);
-      kcalLabel.setText(weight ? "100g당 kcal" : `1${unitEl.value.trim() || "개"}당 kcal`);
+      const per = weight ? "100g당" : `1${unitEl.value.trim() || "개"}당`;
+      kcalLabel.setText(`${per} kcal`);
+      proteinLabel.setText(`${per} 단백질(g)`);
     };
     unitEl.addEventListener("input", sync);
     sync();
@@ -1118,15 +1380,17 @@ class FoodModal extends Modal {
     const submit = async () => {
       const n = nameEl.value.trim().replace(/\s+/g, " ");
       const unit = weight ? "g" : unitEl.value.trim();
-      const kcalText = kcalEl.value.trim();
-      const kcal = kcalText === "0" ? 0 : parseAmount(kcalText);
+      const number = (el) => (el.value.trim() === "0" ? 0 : parseAmount(el.value));
+      const kcal = number(kcalEl);
+      const protein = number(proteinEl);
       if (!n) return err.setText("이름을 입력해주세요.");
       if (n.includes("`")) return err.setText("이름에 ` 는 쓸 수 없어요.");
       if (this.opts.foods.some((f) => f.name === n)) return err.setText("이미 있는 음식이에요.");
       if (!unit) return err.setText("단위를 입력해주세요.");
       if (/[\s\d`]/.test(unit)) return err.setText("단위에 숫자나 띄어쓰기는 쓸 수 없어요.");
       if (kcal == null) return err.setText("kcal를 숫자로 입력해주세요.");
-      const food = { name: n, category: CUSTOM_CATEGORY, base: defaultAmount(unit), unit, kcal };
+      if (protein == null && proteinEl.value.trim()) return err.setText("단백질을 숫자로 입력해주세요.");
+      const food = { name: n, category: CUSTOM_CATEGORY, base: defaultAmount(unit), unit, kcal, protein };
       if (ok.disabled) return;
       ok.disabled = true;
       try {
@@ -1139,7 +1403,7 @@ class FoodModal extends Modal {
       this.pick(food);
     };
     ok.addEventListener("click", submit);
-    this.onEnter([nameEl, unitEl, kcalEl], submit);
+    this.onEnter([nameEl, unitEl, kcalEl, proteinEl], submit);
     setTimeout(() => (nameEl.value ? kcalEl : nameEl).focus(), 0);
   }
 }
@@ -1151,235 +1415,236 @@ module.exports = class KCalsPlugin extends Plugin {
 };
 
 // 테스트용
-Object.assign(module.exports, { parseSource, serialize, applyToText, addEntry, replaceEntry, moveEntry, viewOf, totalOf, shorten, withIds, parseFoods, appendFood, searchFoods, recentFoods, newEntry, withAmount, kcalFor, parseAmount, periodOf, weeksFor, render });
+Object.assign(module.exports, { parseSource, serialize, applyToText, addEntry, replaceEntry, moveEntry, viewOf, totalOf, shorten, withValue, parseValue, setGoal, withIds, withProtein, parseFoods, appendFood, searchFoods, recentFoods, newEntry, withAmount, kcalFor, parseAmount, periodOf, weeksFor, render });
 
 // ─────────────────────────────── 기본 음식 목록
 // CSV 가 없을 때 이 내용으로 만듭니다. 이후에는 볼트의 CSV 만 읽습니다.
 // kcal: 식품의약품안전처 전국통합식품영양성분정보(음식·원재료성 식품·가공식품) 기준. 1회 분량은 어림값.
-const DEFAULT_FOODS = `음식,분류,기준량,단위,kcal
-쌀밥,밥,1,공기,350
-현미밥,밥,1,공기,360
-잡곡밥,밥,1,공기,305
-김밥,밥,1,줄,320
-참치김밥,밥,1,줄,435
-소고기김밥,밥,1,줄,450
-돈가스김밥,밥,1,줄,645
-주먹밥,밥,1,개,135
-삼각김밥(대),밥,1,개,300
-삼각김밥(소),밥,1,개,180
-비빔밥,밥,1,그릇,640
-돌솥비빔밥,밥,1,그릇,475
-육회비빔밥,밥,1,그릇,805
-회덮밥,밥,1,그릇,685
-볶음밥,밥,1,접시,640
-김치볶음밥,밥,1,접시,550
-새우볶음밥,밥,1,접시,635
-제육덮밥,밥,1,그릇,950
-불고기덮밥,밥,1,그릇,730
-오징어덮밥,밥,1,그릇,485
-카레라이스,밥,1,접시,520
-짜장밥,밥,1,그릇,485
-잡채밥,밥,1,그릇,825
-오므라이스,밥,1,접시,690
-유부초밥,밥,1,개,58
-모둠초밥,밥,1,인분,460
-연어초밥,밥,1,개,62
-누룽지,밥,1,그릇,520
-전복죽,밥,1,그릇,445
-소고기버섯죽,밥,1,그릇,575
-호박죽,밥,1,그릇,350
-팥죽,밥,1,그릇,325
-물냉면,면,1,그릇,385
-비빔냉면,면,1,그릇,540
-회냉면,면,1,그릇,740
-칼국수,면,1,그릇,540
-바지락칼국수,면,1,그릇,575
-수제비,면,1,그릇,375
-잔치국수,면,1,그릇,310
-비빔국수,면,1,그릇,510
-콩국수,면,1,그릇,650
-막국수,면,1,그릇,800
-쫄면,면,1,그릇,710
-라면,면,1,그릇,450
-계란라면,면,1,그릇,595
-짜장면,면,1,그릇,920
-짬뽕,면,1,그릇,860
-우동,면,1,그릇,570
-토마토스파게티,면,1,접시,545
-쌀국수,면,1,그릇,465
-라볶이,면,1,인분,535
-떡국,면,1,그릇,590
-떡만두국,면,1,그릇,625
-육개장,국·찌개,1,그릇,240
-설렁탕,국·찌개,1,그릇,120
-곰탕,국·찌개,1,그릇,145
-갈비탕,국·찌개,1,그릇,360
-삼계탕,국·찌개,1,그릇,910
-닭곰탕,국·찌개,1,그릇,330
-감자탕,국·찌개,1,인분,175
-뼈해장국,국·찌개,1,그릇,710
-선지해장국,국·찌개,1,그릇,175
-황태해장국,국·찌개,1,그릇,180
-추어탕,국·찌개,1,그릇,190
-순대국밥,국·찌개,1,그릇,675
-돼지국밥,국·찌개,1,그릇,910
-소고기국밥,국·찌개,1,그릇,330
-콩나물국밥,국·찌개,1,그릇,405
-미역국,국·찌개,1,그릇,52
-소고기무국,국·찌개,1,그릇,60
-된장국,국·찌개,1,그릇,80
-콩나물국,국·찌개,1,그릇,24
-북어국,국·찌개,1,그릇,110
-어묵탕,국·찌개,1,그릇,110
-김치찌개,국·찌개,1,인분,245
-된장찌개,국·찌개,1,인분,185
-순두부찌개,국·찌개,1,인분,170
-청국장,국·찌개,1,인분,110
-부대찌개,국·찌개,1,인분,400
-동태찌개,국·찌개,1,인분,150
-곱창전골,국·찌개,1,인분,270
-샤브샤브,국·찌개,1,인분,265
-마라탕,국·찌개,1,인분,460
-삼겹살(생),고기,100,g,392
-삼겹살(구운 것),고기,100,g,484
-목살(생),고기,100,g,227
-항정살(생),고기,100,g,307
-갈매기살(생),고기,100,g,190
-돼지 앞다리살(생),고기,100,g,161
-돼지 안심(생),고기,100,g,123
-수육·보쌈,고기,100,g,310
-소 등심(생),고기,100,g,309
-소 안심(생),고기,100,g,205
-차돌박이(생),고기,100,g,484
-소갈비(생),고기,100,g,388
-닭가슴살(생),고기,100,g,106
-닭가슴살(익힌 것),고기,100,g,127
-닭다리살(생),고기,100,g,190
-오리고기(생),고기,100,g,242
-돼지갈비 양념구이,고기,100,g,240
-불고기,고기,100,g,170
-제육볶음,고기,100,g,195
-족발,고기,100,g,233
-닭갈비,고기,100,g,186
-닭볶음탕,고기,100,g,111
-안동찜닭,고기,100,g,91
-돼지갈비찜,고기,100,g,194
-소갈비찜,고기,100,g,198
-곱창구이,고기,100,g,184
-닭발,고기,100,g,186
-육회,고기,100,g,158
-오징어볶음,해산물,100,g,128
-낙지볶음,해산물,100,g,91
-고등어구이,해산물,100,g,293
-갈치구이,해산물,100,g,147
-연어(생),해산물,100,g,194
-모둠회,해산물,100,g,133
-간장게장,해산물,100,g,88
-아귀찜,해산물,100,g,78
-골뱅이무침,해산물,100,g,109
-계란(삶은 것),반찬,1,알,72
-계란후라이,반찬,1,개,125
-계란말이,반찬,100,g,193
-계란찜,반찬,100,g,119
-두부,반찬,100,g,100
-두부조림,반찬,100,g,142
-배추김치,반찬,100,g,38
-깍두기,반찬,100,g,33
-김치볶음,반찬,100,g,106
-멸치볶음,반찬,100,g,276
-콩나물무침,반찬,100,g,69
-시금치나물,반찬,100,g,69
-어묵볶음,반찬,100,g,125
-감자볶음,반찬,100,g,100
-감자조림,반찬,100,g,114
-콩자반,반찬,100,g,271
-장조림,반찬,100,g,188
-잡채,반찬,100,g,146
-도토리묵무침,반찬,100,g,56
-소시지볶음,반찬,100,g,236
-비엔나소시지,반찬,100,g,305
-조미김,반찬,1,봉,24
-상추,반찬,100,g,14
-김치전,반찬,1,장,200
-해물파전,반찬,1,장,255
-떡볶이,분식,1,인분,430
-순대,분식,1,인분,410
-김말이튀김,분식,1,개,98
-고구마튀김,분식,1,개,100
-고기만두,분식,1,개,73
-김치만두,분식,1,개,65
-군만두,분식,1,개,82
-물만두,분식,1,개,23
-핫도그,분식,1,개,340
-돈가스,배달·외식,1,인분,560
-치즈돈가스,배달·외식,1,인분,755
-후라이드치킨,배달·외식,100,g,312
-양념치킨,배달·외식,100,g,281
-닭강정,배달·외식,100,g,219
-피자,배달·외식,1,조각,310
-햄버거,배달·외식,1,개,530
-치즈버거,배달·외식,1,개,675
-불고기버거,배달·외식,1,개,450
-감자튀김,배달·외식,100,g,312
-탕수육,배달·외식,100,g,225
-깐풍기,배달·외식,100,g,190
-마파두부,배달·외식,100,g,139
-스테이크,배달·외식,100,g,270
-햄치즈샌드위치,배달·외식,1,개,425
-닭가슴살샐러드,배달·외식,1,접시,110
-식빵,빵·간식,1,장,92
-베이글,빵·간식,1,개,320
-크루아상,빵·간식,1,개,305
-소금빵,빵·간식,1,개,280
-단팥빵,빵·간식,1,개,270
-소보로빵,빵·간식,1,개,275
-크림빵,빵·간식,1,개,250
-링도넛,빵·간식,1,개,210
-생크림케이크,빵·간식,1,조각,235
-치즈케이크,빵·간식,1,조각,330
-마카롱,빵·간식,1,개,145
-호떡,빵·간식,1,개,155
-가래떡,빵·간식,100,g,210
-송편,빵·간식,1,개,56
-약과,빵·간식,1,개,120
-바닐라아이스크림,빵·간식,1,개,245
-고구마(찐 것),빵·간식,100,g,157
-감자(삶은 것),빵·간식,100,g,76
-옥수수(찐 것),빵·간식,100,g,135
-아몬드,빵·간식,100,g,594
-호두,빵·간식,100,g,688
-땅콩,빵·간식,100,g,567
-사과,과일,1,개,110
-바나나,과일,1,개,77
-귤,과일,1,개,31
-배,과일,1,개,160
-복숭아,과일,1,개,98
-단감,과일,1,개,91
-키위,과일,1,개,53
-오렌지,과일,1,개,85
-토마토,과일,1,개,34
-방울토마토,과일,100,g,25
-샤인머스캣,과일,100,g,66
-포도,과일,100,g,57
-딸기,과일,100,g,34
-수박,과일,100,g,31
-참외,과일,100,g,40
-블루베리,과일,100,g,48
-아메리카노,음료,1,잔,7
-카페라떼,음료,1,잔,145
-바닐라라떼,음료,1,잔,265
-카페모카,음료,1,잔,260
-녹차라떼,음료,1,잔,175
-핫초코,음료,1,잔,315
-레몬에이드,음료,1,잔,120
-우유,음료,100,ml,67
-오렌지주스,음료,100,ml,45
-사이다,음료,100,ml,45
-식혜,음료,100,ml,87
-콜라,음료,1,캔,152
-소주(병),술,1,병,408
-소주(잔),술,1,잔,57
-맥주(500ml),술,1,잔,236
-와인,술,1,잔,120
-막걸리(병),술,1,병,320
+// 단백질: 일반적인 조리법·분량으로 잡은 어림값 (위 자료에서 가져온 값이 아님)
+const DEFAULT_FOODS = `음식,분류,기준량,단위,kcal,단백질(g)
+쌀밥,밥,1,공기,350,6.5
+현미밥,밥,1,공기,360,7.5
+잡곡밥,밥,1,공기,305,7
+김밥,밥,1,줄,320,9
+참치김밥,밥,1,줄,435,15
+소고기김밥,밥,1,줄,450,15
+돈가스김밥,밥,1,줄,645,21
+주먹밥,밥,1,개,135,3
+삼각김밥(대),밥,1,개,300,8
+삼각김밥(소),밥,1,개,180,4.5
+비빔밥,밥,1,그릇,640,21
+돌솥비빔밥,밥,1,그릇,475,16
+육회비빔밥,밥,1,그릇,805,33
+회덮밥,밥,1,그릇,685,32
+볶음밥,밥,1,접시,640,16
+김치볶음밥,밥,1,접시,550,14
+새우볶음밥,밥,1,접시,635,20
+제육덮밥,밥,1,그릇,950,35
+불고기덮밥,밥,1,그릇,730,27
+오징어덮밥,밥,1,그릇,485,23
+카레라이스,밥,1,접시,520,13
+짜장밥,밥,1,그릇,485,13
+잡채밥,밥,1,그릇,825,18
+오므라이스,밥,1,접시,690,20
+유부초밥,밥,1,개,58,1.8
+모둠초밥,밥,1,인분,460,24
+연어초밥,밥,1,개,62,3
+누룽지,밥,1,그릇,520,10
+전복죽,밥,1,그릇,445,14
+소고기버섯죽,밥,1,그릇,575,20
+호박죽,밥,1,그릇,350,7
+팥죽,밥,1,그릇,325,13
+물냉면,면,1,그릇,385,14
+비빔냉면,면,1,그릇,540,16
+회냉면,면,1,그릇,740,27
+칼국수,면,1,그릇,540,19
+바지락칼국수,면,1,그릇,575,24
+수제비,면,1,그릇,375,12
+잔치국수,면,1,그릇,310,13
+비빔국수,면,1,그릇,510,14
+콩국수,면,1,그릇,650,30
+막국수,면,1,그릇,800,25
+쫄면,면,1,그릇,710,18
+라면,면,1,그릇,450,10
+계란라면,면,1,그릇,595,19
+짜장면,면,1,그릇,920,26
+짬뽕,면,1,그릇,860,38
+우동,면,1,그릇,570,19
+토마토스파게티,면,1,접시,545,19
+쌀국수,면,1,그릇,465,24
+라볶이,면,1,인분,535,14
+떡국,면,1,그릇,590,20
+떡만두국,면,1,그릇,625,23
+육개장,국·찌개,1,그릇,240,20
+설렁탕,국·찌개,1,그릇,120,14
+곰탕,국·찌개,1,그릇,145,17
+갈비탕,국·찌개,1,그릇,360,30
+삼계탕,국·찌개,1,그릇,910,70
+닭곰탕,국·찌개,1,그릇,330,32
+감자탕,국·찌개,1,인분,175,15
+뼈해장국,국·찌개,1,그릇,710,50
+선지해장국,국·찌개,1,그릇,175,18
+황태해장국,국·찌개,1,그릇,180,20
+추어탕,국·찌개,1,그릇,190,16
+순대국밥,국·찌개,1,그릇,675,32
+돼지국밥,국·찌개,1,그릇,910,45
+소고기국밥,국·찌개,1,그릇,330,18
+콩나물국밥,국·찌개,1,그릇,405,17
+미역국,국·찌개,1,그릇,52,4
+소고기무국,국·찌개,1,그릇,60,6
+된장국,국·찌개,1,그릇,80,6
+콩나물국,국·찌개,1,그릇,24,2.5
+북어국,국·찌개,1,그릇,110,13
+어묵탕,국·찌개,1,그릇,110,9
+김치찌개,국·찌개,1,인분,245,17
+된장찌개,국·찌개,1,인분,185,14
+순두부찌개,국·찌개,1,인분,170,14
+청국장,국·찌개,1,인분,110,9
+부대찌개,국·찌개,1,인분,400,21
+동태찌개,국·찌개,1,인분,150,22
+곱창전골,국·찌개,1,인분,270,19
+샤브샤브,국·찌개,1,인분,265,26
+마라탕,국·찌개,1,인분,460,23
+삼겹살(생),고기,100,g,392,15
+삼겹살(구운 것),고기,100,g,484,22
+목살(생),고기,100,g,227,18
+항정살(생),고기,100,g,307,16
+갈매기살(생),고기,100,g,190,19
+돼지 앞다리살(생),고기,100,g,161,20
+돼지 안심(생),고기,100,g,123,22
+수육·보쌈,고기,100,g,310,23
+소 등심(생),고기,100,g,309,17
+소 안심(생),고기,100,g,205,20
+차돌박이(생),고기,100,g,484,12
+소갈비(생),고기,100,g,388,15
+닭가슴살(생),고기,100,g,106,23
+닭가슴살(익힌 것),고기,100,g,127,27
+닭다리살(생),고기,100,g,190,18
+오리고기(생),고기,100,g,242,17
+돼지갈비 양념구이,고기,100,g,240,18
+불고기,고기,100,g,170,15
+제육볶음,고기,100,g,195,14
+족발,고기,100,g,233,24
+닭갈비,고기,100,g,186,15
+닭볶음탕,고기,100,g,111,11
+안동찜닭,고기,100,g,91,9
+돼지갈비찜,고기,100,g,194,14
+소갈비찜,고기,100,g,198,14
+곱창구이,고기,100,g,184,14
+닭발,고기,100,g,186,18
+육회,고기,100,g,158,18
+오징어볶음,해산물,100,g,128,13
+낙지볶음,해산물,100,g,91,10
+고등어구이,해산물,100,g,293,24
+갈치구이,해산물,100,g,147,21
+연어(생),해산물,100,g,194,20
+모둠회,해산물,100,g,133,21
+간장게장,해산물,100,g,88,13
+아귀찜,해산물,100,g,78,10
+골뱅이무침,해산물,100,g,109,11
+계란(삶은 것),반찬,1,알,72,6.3
+계란후라이,반찬,1,개,125,7
+계란말이,반찬,100,g,193,12
+계란찜,반찬,100,g,119,8.5
+두부,반찬,100,g,100,9.5
+두부조림,반찬,100,g,142,10
+배추김치,반찬,100,g,38,2
+깍두기,반찬,100,g,33,1.5
+김치볶음,반찬,100,g,106,2.5
+멸치볶음,반찬,100,g,276,32
+콩나물무침,반찬,100,g,69,5
+시금치나물,반찬,100,g,69,4
+어묵볶음,반찬,100,g,125,9
+감자볶음,반찬,100,g,100,2
+감자조림,반찬,100,g,114,2.5
+콩자반,반찬,100,g,271,20
+장조림,반찬,100,g,188,24
+잡채,반찬,100,g,146,3.5
+도토리묵무침,반찬,100,g,56,1.5
+소시지볶음,반찬,100,g,236,10
+비엔나소시지,반찬,100,g,305,13
+조미김,반찬,1,봉,24,1
+상추,반찬,100,g,14,1.3
+김치전,반찬,1,장,200,5
+해물파전,반찬,1,장,255,11
+떡볶이,분식,1,인분,430,10
+순대,분식,1,인분,410,14
+김말이튀김,분식,1,개,98,1.7
+고구마튀김,분식,1,개,100,1
+고기만두,분식,1,개,73,3.2
+김치만두,분식,1,개,65,2.7
+군만두,분식,1,개,82,3
+물만두,분식,1,개,23,1
+핫도그,분식,1,개,340,9
+돈가스,배달·외식,1,인분,560,28
+치즈돈가스,배달·외식,1,인분,755,40
+후라이드치킨,배달·외식,100,g,312,22
+양념치킨,배달·외식,100,g,281,18
+닭강정,배달·외식,100,g,219,13
+피자,배달·외식,1,조각,310,14
+햄버거,배달·외식,1,개,530,25
+치즈버거,배달·외식,1,개,675,34
+불고기버거,배달·외식,1,개,450,18
+감자튀김,배달·외식,100,g,312,3.5
+탕수육,배달·외식,100,g,225,11
+깐풍기,배달·외식,100,g,190,14
+마파두부,배달·외식,100,g,139,9
+스테이크,배달·외식,100,g,270,25
+햄치즈샌드위치,배달·외식,1,개,425,20
+닭가슴살샐러드,배달·외식,1,접시,110,17
+식빵,빵·간식,1,장,92,3
+베이글,빵·간식,1,개,320,12
+크루아상,빵·간식,1,개,305,6
+소금빵,빵·간식,1,개,280,6
+단팥빵,빵·간식,1,개,270,7
+소보로빵,빵·간식,1,개,275,6
+크림빵,빵·간식,1,개,250,6
+링도넛,빵·간식,1,개,210,3.5
+생크림케이크,빵·간식,1,조각,235,4
+치즈케이크,빵·간식,1,조각,330,6
+마카롱,빵·간식,1,개,145,2.5
+호떡,빵·간식,1,개,155,3
+가래떡,빵·간식,100,g,210,4
+송편,빵·간식,1,개,56,1
+약과,빵·간식,1,개,120,1.2
+바닐라아이스크림,빵·간식,1,개,245,4
+고구마(찐 것),빵·간식,100,g,157,1.5
+감자(삶은 것),빵·간식,100,g,76,2
+옥수수(찐 것),빵·간식,100,g,135,4.5
+아몬드,빵·간식,100,g,594,21
+호두,빵·간식,100,g,688,15
+땅콩,빵·간식,100,g,567,26
+사과,과일,1,개,110,0.5
+바나나,과일,1,개,77,1
+귤,과일,1,개,31,0.6
+배,과일,1,개,160,0.9
+복숭아,과일,1,개,98,1.2
+단감,과일,1,개,91,0.8
+키위,과일,1,개,53,0.9
+오렌지,과일,1,개,85,1.6
+토마토,과일,1,개,34,1.7
+방울토마토,과일,100,g,25,1.1
+샤인머스캣,과일,100,g,66,0.6
+포도,과일,100,g,57,0.6
+딸기,과일,100,g,34,0.8
+수박,과일,100,g,31,0.7
+참외,과일,100,g,40,1.3
+블루베리,과일,100,g,48,0.6
+아메리카노,음료,1,잔,7,0.5
+카페라떼,음료,1,잔,145,8
+바닐라라떼,음료,1,잔,265,8
+카페모카,음료,1,잔,260,9
+녹차라떼,음료,1,잔,175,8
+핫초코,음료,1,잔,315,10
+레몬에이드,음료,1,잔,120,0.2
+우유,음료,100,ml,67,3.2
+오렌지주스,음료,100,ml,45,0.6
+사이다,음료,100,ml,45,0
+식혜,음료,100,ml,87,0.4
+콜라,음료,1,캔,152,0
+소주(병),술,1,병,408,0
+소주(잔),술,1,잔,57,0
+맥주(500ml),술,1,잔,236,2
+와인,술,1,잔,120,0.1
+막걸리(병),술,1,병,320,8
 `;

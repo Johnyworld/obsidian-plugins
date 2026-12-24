@@ -320,6 +320,7 @@
 }
 /* 목표가 있으면 옅은 숫자 위에 진한 숫자를 겹치고, 물결 모양 마스크로 먹은 만큼만 보이게 함 */
 .k-cals-total-num.is-water {
+  --k-cals-water: color-mix(in srgb, var(--text-normal) 85%, var(--background-primary));
   /* 숫자의 아래 끝은 위에서 0.97em, 높이는 약 0.74em. 0.08em 은 물결이 위아래로 움직이는 폭 */
   --k-cals-wave-y: calc(0.97em - 0.08em - var(--k-cals-fill, 0) * 0.74em);
   position: relative;
@@ -334,11 +335,21 @@
   content: attr(data-text);
   position: absolute;
   inset: 0;
-  color: color-mix(in srgb, var(--text-normal) 85%, var(--background-primary));
+  color: var(--k-cals-water);
   pointer-events: none;
   -webkit-mask: var(--k-cals-wave) 0 var(--k-cals-wave-y) / 2.4em 1.6em repeat-x;
   mask: var(--k-cals-wave) 0 var(--k-cals-wave-y) / 2.4em 1.6em repeat-x;
   animation: k-cals-wave 5s linear var(--k-cals-wave-delay, 0s) infinite;
+}
+/* 목표를 넘으면 숫자는 다 찬 색이 되고, 넘은 만큼 색 물이 아래에서 다시 참 */
+.k-cals-total-num.is-water.is-excess {
+  color: var(--k-cals-water);
+}
+.k-cals-total-num.is-water.is-excess::after {
+  color: color-mix(in srgb, var(--color-green) 75%, var(--text-muted));
+}
+.k-cals-total-num.is-water.is-excess.is-over::after {
+  color: color-mix(in srgb, var(--color-red) 75%, var(--text-muted));
 }
 .k-cals-total-num.is-water.is-full::after {
   animation: none;

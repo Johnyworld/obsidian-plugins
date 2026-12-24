@@ -1177,14 +1177,18 @@ function render(plugin, el, source, ctx) {
         const text = `${fmt(value)}${suffix}`;
         num.setText(text);
         if (!left) return;
-        // 목표 대비 먹은 양만큼 숫자 안에 물이 참 (모양은 styles.css)
-        num.setAttribute("data-text", text);
-        num.style.setProperty("--k-cals-fill", String(goal > 0 ? Math.min(value / goal, 1) : 1));
-        num.toggleClass("is-full", value >= goal);
-        num.toggleClass("is-dry", value <= 0 && goal > 0);
         const shown = Math.round(value);
         const over = shown - goal;
         const isOver = max != null && shown > max;
+        // 목표 대비 먹은 양만큼 숫자 안에 물이 참 (모양은 styles.css).
+        // 넘으면 다 찬 숫자 위로, 넘은 만큼 색 물이 같은 비율로 다시 참: 최대를 넘으면 빨강, 최소만 있으면 초록. 두 배부터는 가득 찬 채로 둠
+        const fill = goal > 0 ? Math.min((over > 0 ? over : shown) / goal, 1) : 1;
+        num.setAttribute("data-text", text);
+        num.style.setProperty("--k-cals-fill", String(fill));
+        num.toggleClass("is-full", fill === 1);
+        num.toggleClass("is-dry", fill <= 0);
+        num.toggleClass("is-excess", over > 0);
+        num.toggleClass("is-over", isOver);
         const isWithin = sure && !isOver && (min == null || shown >= min);
         left.setText(`${over > 0 ? "+" : over < 0 ? "-" : ""}${fmt(Math.abs(over))}`);
         left.toggleClass("is-over", isOver);

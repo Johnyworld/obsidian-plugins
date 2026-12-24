@@ -22,6 +22,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  padding-right: 26px; /* 라이브 프리뷰의 코드 보기 </> 버튼 자리 */
   gap: 8px;
   margin-bottom: 6px;
 }
@@ -504,12 +505,25 @@
 /* ───────── 모바일: 헤더 두 줄 (첫 줄 오른쪽을 비워 코드 보기 </> 버튼과 겹치지 않게) */
 .is-mobile .habit-cal .habit-cal-head {
   flex-wrap: wrap;
+  padding-right: 0; /* 버튼이 둘째 줄이라 겹치지 않음 */
   row-gap: 8px;
 }
 .is-mobile .habit-cal .habit-cal-right {
   flex: 1 1 100%;
   justify-content: stretch;
   gap: 6px;
+}
+
+/* 아주 좁은 폭: 날짜 이동과 버튼이 겹치지 않게 두 줄 */
+@container (max-width: 290px) {
+  .habit-cal .habit-cal-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding-right: 0;
+  }
+  .habit-cal .habit-cal-right {
+    flex: 1 1 100%;
+  }
 }
 
 /* 범례 여백 */

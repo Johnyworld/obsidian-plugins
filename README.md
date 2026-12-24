@@ -11,6 +11,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [csv-editor](csv-editor) | Opens `.csv` and `.tsv` files as an editable table that looks like a Bases table view. |
 | [fold-toggle](fold-toggle) | One button in the note header (and a command) that folds or unfolds all headings and lists. |
 | [k-cals](k-cals) | Food log in a ` ```k-cals ` block: each day's total calories in weekly columns, and a day view to add what you ate. Foods live in a CSV file. Works on mobile. |
+| [dashboard](dashboard) | Books, films and shows, Bible reading and games on one page from a ` ```dashboard ` block: what is in progress, and what was finished in the last year or a chosen year. |
 
 ## Install
 
@@ -33,7 +34,7 @@ Priority: path argument > `OBSIDIAN_VAULTS` > typed input.
 - Pulls the latest version first (`git pull`), then overwrites `main.js`, `manifest.json` and `styles.css` in the vault.
 - Keeps each plugin's settings (`data.json`).
 - Replaces a symlinked plugin folder with a real copy, keeping its `data.json`. Symlinks don't sync to other devices such as an iPhone. After changing a plugin in this repo, run the script again to update your vaults.
-- Installs each plugin into a folder named after its `id`. `habit-calendar` and `csv-editor` use the ids `rotein-habit-calendar` and `rotein-csv-editor`, because unrelated plugins in the Obsidian store already use the short ids and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
+- Installs each plugin into a folder named after its `id`. `habit-calendar`, `csv-editor` and `dashboard` use the ids `rotein-habit-calendar`, `rotein-csv-editor` and `rotein-dashboard`, because the short ids are, or could be, used by unrelated plugins in the Obsidian store and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
 - Turns the plugins on in `community-plugins.json`. Restart Obsidian afterwards, and make sure Restricted mode is off.
 
 To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plugins/`, naming each folder after the `id` in its `manifest.json`.
@@ -157,6 +158,28 @@ id,음식,분류,기준량,단위,kcal,단백질(g)
 - Values are estimates. Protein values are rough figures for a typical recipe and serving, not taken from a database. The kcal values come from the Korean Ministry of Food and Drug Safety's open data ([dishes](https://www.data.go.kr/data/15100070/standard.do), [raw ingredients](https://www.data.go.kr/data/15100065/standard.do), [processed foods](https://www.data.go.kr/data/15100066/standard.do)). Alcohol and cola come from news articles and a calorie database. The weight of one piece or serving (an apple, a slice of pizza, a dumpling) is approximate.
 - `(생)` means raw weight, `(구운 것)` / `(익힌 것)` cooked weight.
 - With Obsidian Sync, turn on syncing of all other file types so the CSV reaches your phone.
+
+## dashboard block format
+
+An empty block works. All lines are optional.
+
+```dashboard
+period: 2026
+show: 독서, 게임
+독서: area/book
+```
+
+- `period`: the period to open with, a year or `최근` (default, the last year up to today). The dropdown switches it without changing the block.
+- `show`: which of `독서`, `영화`, `성경`, `게임` to show (default all).
+- `독서: <folder>` (and the same for the others) changes the folder. Defaults: `area/book`, `area/watch`, `area/bible`, `area/game`.
+
+It reads the notes' properties in those folders, not the `.base` files, and never writes to them.
+
+- **진행중:** notes with `Status: In Progress`, whatever period is picked. `Ongoing` ones (games without an end) are listed separately. Bible notes have no `Status`, so the last book read is shown instead.
+- **멈춤** (the tab next to 진행중): notes with `Status: Pending` (books and shows you stopped partway, games you gave up on), also whatever period is picked.
+- **Period:** counts notes with `Status: Done` by `Completed`, next to the count for the previous period. Bible books count once per date in `Read Date`, with the number of chapters. The chart below shows finished items per month: click a month to list them in a popover (a bottom sheet on phones). Click a count to see only that category.
+- There is no start date, so what was in progress in a past year can't be shown.
+- Notes that are `Done` without a `Completed` date can't be placed in a period, so they are not counted.
 
 ## Notes
 

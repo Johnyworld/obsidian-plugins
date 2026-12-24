@@ -1,0 +1,9 @@
+{
+  "id": "rotein-dashboard",
+  "name": "Dashboard",
+  "version": "0.4.0",
+  "minAppVersion": "1.0.0",
+  "description": "```dashboard 블록으로 독서, 영화·드라마, 성경, 게임 기록을 한 번에 보여줍니다.",
+  "author": "rotein",
+  "isDesktopOnly": false
+}

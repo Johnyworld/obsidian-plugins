@@ -12,6 +12,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [fold-toggle](fold-toggle) | One button in the note header (and a command) that folds or unfolds all headings and lists. |
 | [k-cals](k-cals) | Food log in a ` ```k-cals ` block: each day's total calories in weekly columns, and a day view to add what you ate. Foods live in a CSV file. Works on mobile. |
 | [dashboard](dashboard) | Books, films and shows, Bible reading and games on one page from a ` ```dashboard ` block: what is in progress, and what was finished in the last year or a chosen year. |
+| [goal-dashboard](goal-dashboard) | Goals and their leading indicators in a ` ```goal-dashboard ` block: this month's target, this week's target line and how far you are. Works on mobile. |
 
 ## Install
 
@@ -34,7 +35,7 @@ Priority: path argument > `OBSIDIAN_VAULTS` > typed input.
 - Pulls the latest version first (`git pull`), then overwrites `main.js`, `manifest.json` and `styles.css` in the vault.
 - Keeps each plugin's settings (`data.json`).
 - Replaces a symlinked plugin folder with a real copy, keeping its `data.json`. Symlinks don't sync to other devices such as an iPhone. After changing a plugin in this repo, run the script again to update your vaults.
-- Installs each plugin into a folder named after its `id`. `habit-calendar`, `csv-editor` and `dashboard` use the ids `rotein-habit-calendar`, `rotein-csv-editor` and `rotein-dashboard`, because the short ids are, or could be, used by unrelated plugins in the Obsidian store and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
+- Installs each plugin into a folder named after its `id`. `habit-calendar`, `csv-editor`, `dashboard` and `goal-dashboard` use the ids `rotein-habit-calendar`, `rotein-csv-editor`, `rotein-dashboard` and `rotein-goal-dashboard`, because the short ids are, or could be, used by unrelated plugins in the Obsidian store and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
 - Turns the plugins on in `community-plugins.json`. Restart Obsidian afterwards, and make sure Restricted mode is off.
 
 To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plugins/`, naming each folder after the `id` in its `manifest.json`.
@@ -181,6 +182,41 @@ It reads the notes' properties in those folders, not the `.base` files, and neve
 - **Period:** counts notes with `Status: Done` by `Completed`, next to the count for the previous period. Bible books count once per date in `Read Date`, with the number of chapters. The chart below shows finished items per month: click a month to list them in a popover (a bottom sheet on phones). Click a count to see only that category.
 - There is no start date, so what was in progress in a past year can't be shown.
 - Notes that are `Done` without a `Completed` date can't be placed in a period, so they are not counted.
+
+## goal-dashboard
+
+Put an empty block in a note and press `+ 목표`. Everything is saved in the block.
+
+````
+```goal-dashboard
+```
+````
+
+- **Month view:** the goals whose period includes that month, with their indicators for it. A goal's period runs from the earliest start month to the latest target month of its indicators. A goal without indicators is always shown, so you can open it and add one. A number indicator shows the month's start and target, the target for the end of this week (the blue line and `주간`), the current value and how much of the month's target is done. Change the current value with `‹` / `›` or by typing. Bar colors and the line follow goal-meter's monthly period with weekly pace. Only the current month has the line.
+- **Goal page:** click a goal's name. Lists its indicators; `⌃` / `⌄` change their order.
+- **Indicator page:** click an indicator. The type can only be chosen when creating it. Picking a start month sets the target month to the same month.
+- **Number type:** start and target values are spread over the months by a curve: linear, ease-in or ease-out with a steepness (1-10, 1 is linear). Whole-number goals get whole-number targets.
+- **Arrow step (`화살표 단위`):** how much `‹` / `›` and the arrow keys change the current value in the month view, for example `0.1`. Left empty, it is 1, or the last decimal place in use. Values you type are not rounded to it.
+- **To-do type:** done or not done. With sub-tasks, it is done when all of them are. The month view shows that month's sub-tasks, undated ones and unfinished earlier ones.
+- **Groups:** indicators of one goal with the same group are done one after another within each month, in the goal page's order. With 22 and 25 chapters, halfway through the month the first is at 22 and the second at 2, instead of 11 and 13.
+- **New targets from what you did:** a month starts at the value recorded for the month before, and the months left are recalculated from there to the target, using the remaining part of the curve. If you kept to the plan, nothing changes. A past month keeps the target it had then. Once the target value is reached, later months count as 100%.
+- **Chart (indicator page, two months or longer):** the original targets (dashed), the records up to last month, and the new targets from this month on, with the numbers in a table below.
+- **Current value by month:** each month keeps its own value. A month without one shows the latest earlier value, or the start value. A month can't go below the month before it (the start value for the first month). Raising a past month above later ones raises those too, over as many months as needed, and a notice says which. For goals that go down (80 to 70) both rules are reversed.
+
+### Format
+
+```goal-dashboard
+week-start: 월
+1, 🇯🇵 JLPT N3 합격 - 모의고사
+1, 듀오링고 일본어, 85, 2027-01, 2027-12, 0, 1(2), 1, 0, {2027-01: 12, 2027-02: 20}
+1, 블로그, , 2027-01, 2027-12, 1, 0, {블로그 쓰기, 1, 2027-03-09}, {강의 듣기, 0, 2027-04-09}
+```
+
+- Goal: `id, name`. A year after the name, as written before 0.4.0, is ignored and removed on the next save.
+- Number indicator: `goal id, name, target, start month, target month, 0, curve(steepness), group, start value, {month: current value, ...}, arrow step`. Curves: `0` linear, `1` ease-out, `2` ease-in. Everything after the type is optional. Only the months whose value you changed are listed. A single number, as written before 0.2.0, is read as the value of the current month (or the nearest month of the period) and rewritten on the next save.
+- To-do indicator: `goal id, name, (empty), start month, target month, 1, done, {task, done, date}, ...`
+- Put names containing a comma or braces in double quotes.
+- `week-start` is optional (default Monday). Lines the plugin can't read are kept as they are, and the month view shows how many there are.
 
 ## Notes
 

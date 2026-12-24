@@ -1,0 +1,525 @@
+.goal-dash {
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  font-size: var(--font-ui-small);
+}
+/* 라이브 프리뷰: 블록 hover 시 생기는 아웃라인 제거 */
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.goal-dash),
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.goal-dash):hover {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* ───────── 공통 */
+.goal-dash button {
+  cursor: pointer;
+}
+.goal-dash button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.goal-dash button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.35;
+}
+.goal-dash-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-bottom: 8px;
+  padding-right: 26px; /* 라이브 프리뷰의 코드 보기 </> 버튼 자리 */
+}
+.goal-dash-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+.goal-dash-title.is-month {
+  min-width: 88px;
+  text-align: center;
+}
+.goal-dash-icon {
+  flex: none;
+  padding: 4px;
+}
+.goal-dash-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.goal-dash .goal-dash-button {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--font-ui-smaller);
+}
+.goal-dash .goal-dash-button.is-small {
+  height: 24px;
+  padding: 0 8px;
+}
+.goal-dash .goal-dash-button.is-end {
+  margin-left: auto;
+}
+.goal-dash .goal-dash-button.is-delete {
+  margin-right: auto;
+  color: var(--text-error);
+}
+/* 글자처럼 보이는 버튼 */
+.goal-dash .goal-dash-link {
+  display: inline;
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+  line-height: var(--line-height-tight);
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-normal);
+}
+.goal-dash .goal-dash-link:hover {
+  text-decoration: underline;
+}
+.goal-dash button:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 1px;
+}
+.goal-dash-faint {
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.goal-dash-label {
+  margin-bottom: 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.goal-dash-hint {
+  margin-top: 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.goal-dash-tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+  font-size: calc(var(--font-ui-smaller) - 1px);
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.goal-dash-empty {
+  padding: 16px 4px;
+  color: var(--text-muted);
+}
+.goal-dash-warning,
+.goal-dash-error {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-error);
+}
+.goal-dash-warning {
+  margin-top: 12px;
+}
+.goal-dash-error {
+  min-height: 1.4em;
+}
+
+/* ───────── 월간 뷰 */
+.goal-dash-goal + .goal-dash-goal {
+  margin-top: 16px;
+}
+.goal-dash .goal-dash-link.is-goal {
+  display: block;
+  margin-bottom: 2px;
+  font-weight: var(--font-semibold);
+}
+.goal-dash-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.goal-dash-row {
+  min-height: 32px;
+  align-items: center;
+}
+.goal-dash-row.is-number {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px minmax(100px, 180px) 40px 72px 100px 40px;
+  grid-template-areas: "name min bar max week now percent";
+  column-gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.goal-dash-row.is-number > .goal-dash-name { grid-area: name; }
+.goal-dash-min {
+  grid-area: min;
+  text-align: right;
+}
+.goal-dash-max { grid-area: max; }
+.goal-dash-min,
+.goal-dash-max {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.goal-dash-week {
+  grid-area: week;
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+  color: var(--color-blue);
+}
+.goal-dash-percent {
+  grid-area: percent;
+  text-align: right;
+}
+.goal-dash-bar {
+  grid-area: bar;
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--background-modifier-border);
+}
+/* 막대 색: 목표 선까지 온 정도 (goal-meter 와 같은 색) */
+.goal-dash-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: #30a46c;
+}
+.goal-dash-bar[data-pace="red"] .goal-dash-fill { background: #e5484d; }
+.goal-dash-bar[data-pace="orange"] .goal-dash-fill { background: #f76b15; }
+.goal-dash-bar[data-pace="yellow"] .goal-dash-fill { background: #f5c400; }
+/* 주간 목표 선 */
+.goal-dash-line {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: #3b82f6;
+  pointer-events: none;
+}
+.goal-dash-stepper {
+  grid-area: now;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.goal-dash .goal-dash-stepper input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 2px;
+  text-align: center;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.goal-dash .goal-dash-stepper input.is-invalid {
+  color: var(--text-error);
+}
+
+.goal-dash-row.is-todo {
+  display: flex;
+  gap: 8px;
+}
+.goal-dash .goal-dash-check {
+  flex: none;
+  margin: 0;
+}
+.goal-dash .is-done {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.goal-dash-todos {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-left: 24px;
+}
+.goal-dash-todo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+.goal-dash-todo-name {
+  overflow-wrap: anywhere;
+}
+.goal-dash-date {
+  flex: none;
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.goal-dash-date.is-late {
+  color: var(--text-error);
+}
+.goal-dash .goal-dash-link.is-more {
+  min-height: 24px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+/* ───────── 목표 페이지 */
+.goal-dash-item {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.goal-dash .goal-dash-link.is-item {
+  display: block;
+  flex: 1;
+  padding: 8px 4px;
+}
+.goal-dash .goal-dash-link.is-item:hover {
+  background: var(--background-modifier-hover);
+  text-decoration: none;
+}
+
+/* ───────── 선행지표 페이지 */
+.goal-dash-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 520px;
+}
+.goal-dash-form input:is([type="text"], [type="month"], [type="date"], [type="number"]),
+.goal-dash-form select {
+  min-width: 0;
+  max-width: 100%;
+  height: 30px;
+}
+/* 옵시디언에는 월 입력칸의 모양이 없어서 다른 입력칸과 같게 맞춤 */
+.goal-dash-form input[type="month"] {
+  box-sizing: border-box;
+  padding: var(--size-4-1) var(--size-4-2);
+  border: var(--input-border-width) solid var(--background-modifier-border);
+  border-radius: var(--input-radius);
+  background: var(--background-modifier-form-field);
+  font-family: inherit;
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+}
+.theme-dark .goal-dash-form input[type="month"] {
+  color-scheme: dark;
+}
+.goal-dash-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.goal-dash-control > input {
+  flex: 1;
+}
+.goal-dash-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
+}
+.goal-dash-pair .goal-dash-control {
+  flex-wrap: nowrap;
+}
+.goal-dash-form .goal-dash-hint {
+  margin-top: -8px;
+}
+.goal-dash-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-border);
+}
+.goal-dash .goal-dash-seg button {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.goal-dash .goal-dash-seg button.is-active {
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+.goal-dash-ease {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.goal-dash-ease input {
+  width: 64px;
+}
+.goal-dash-curve:empty {
+  display: none;
+}
+/* 월간 목표 그래프와 표 */
+.goal-dash-preview {
+  margin-top: 10px;
+}
+.goal-dash-chart {
+  margin-bottom: 6px;
+  overflow-x: auto;
+}
+.goal-dash .goal-dash-chart table {
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
+}
+.goal-dash .goal-dash-chart :is(tr, th, td) {
+  border: none;
+  background: none;
+}
+.goal-dash .goal-dash-chart :is(th, td) {
+  min-width: 0;
+  padding: 2px 0;
+  text-align: center;
+  white-space: nowrap;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
+}
+.goal-dash .goal-dash-chart th {
+  color: var(--text-muted);
+}
+/* 줄 이름은 옆으로 밀어도 왼쪽에 고정 */
+.goal-dash .goal-dash-chart tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-right: 8px;
+  text-align: left;
+  background: var(--background-primary);
+}
+.goal-dash .goal-dash-chart .goal-dash-plot {
+  padding: 0;
+}
+.goal-dash-plot svg {
+  display: block;
+}
+.goal-dash .goal-dash-chart :is(th, td).is-now {
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+.goal-dash .goal-dash-chart :is(th, td).is-hover {
+  background: var(--background-modifier-hover);
+}
+.goal-dash-band {
+  fill: transparent;
+}
+.goal-dash-band.is-now,
+.goal-dash-band.is-hover {
+  fill: var(--background-modifier-hover);
+}
+.goal-dash-axis {
+  stroke: var(--background-modifier-border);
+}
+.goal-dash-series {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.goal-dash-series.is-plan {
+  stroke: var(--text-faint);
+  stroke-dasharray: 4 4;
+}
+.goal-dash-series.is-record { stroke: #30a46c; }
+.goal-dash-series.is-new { stroke: var(--color-blue); }
+.goal-dash-dot {
+  stroke-width: 2;
+  pointer-events: none;
+}
+.goal-dash-dot.is-record {
+  fill: #30a46c;
+  stroke: var(--background-primary);
+}
+/* 아직 오지 않은 수치는 속이 빈 점 */
+.goal-dash-dot.is-new {
+  fill: var(--background-primary);
+  stroke: var(--color-blue);
+}
+.goal-dash-key {
+  display: inline-block;
+  width: 12px;
+  margin-right: 5px;
+  border-top: 2px solid var(--color-blue);
+  vertical-align: middle;
+}
+.goal-dash-key.is-plan { border-top: 2px dashed var(--text-faint); }
+.goal-dash-key.is-record { border-top-color: #30a46c; }
+.goal-dash-todo-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.goal-dash-todo-edit input[type="text"] {
+  flex: 1;
+}
+.goal-dash-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ───────── 다이얼로그 */
+.goal-dash-modal input {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+/* ───────── 좁은 폭: 이름과 현재 수치 / 막대 두 줄 */
+@container (max-width: 600px) {
+  .goal-dash-row.is-number {
+    grid-template-columns: minmax(28px, max-content) minmax(0, 1fr) minmax(28px, max-content) 64px 40px;
+    grid-template-areas:
+      "name name now now now"
+      "min bar max week percent";
+    row-gap: 2px;
+    padding: 4px 0;
+  }
+  .goal-dash-row.is-number .goal-dash-stepper {
+    justify-self: end;
+    width: 110px;
+  }
+}
+.is-mobile .goal-dash {
+  max-width: none;
+  padding: 10px 8px;
+}
+.is-mobile .goal-dash .goal-dash-button {
+  height: 32px;
+}
+.is-mobile .goal-dash .goal-dash-icon {
+  padding: 8px;
+}
+.is-mobile .goal-dash-todo {
+  min-height: 34px;
+}
+.is-mobile .goal-dash-row.is-number .goal-dash-stepper {
+  width: 136px;
+}
+/* iOS: 16px 보다 작으면 입력할 때 화면이 확대됨 */
+.is-mobile .goal-dash input,
+.is-mobile .goal-dash select {
+  font-size: 16px;
+}

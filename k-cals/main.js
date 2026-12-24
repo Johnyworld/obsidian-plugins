@@ -8,6 +8,7 @@ const CUSTOM_CATEGORY = "직접 추가";
 const RECENT_LIMIT = 8;
 const RESULT_LIMIT = 60;
 const STEP_SAVE_MS = 600; // 화살표를 마지막으로 누르고 저장하기까지
+const GOAL_SAVE_MS = 250; // 목표 칸을 벗어나고 저장하기까지. 바로 다시 그리면 그때 누르던 버튼의 클릭이 사라짐
 
 // ─────────────────────────────── 날짜·숫자 유틸
 const pad = (n) => String(n).padStart(2, "0");
@@ -29,6 +30,21 @@ function parseAmount(text) {
   if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return null;
   const n = tidy(+t);
   return n > 0 ? n : null;
+}
+// 목표 칼로리: "2000", "2,000" → 숫자. 1 이상의 정수가 아니면 null
+function parseGoal(text) {
+  const t = String(text).trim().replace(/,/g, "");
+  return /^\d{1,5}$/.test(t) && +t > 0 ? +t : null;
+}
+// 목표 범위: "1500-2000", "2000"(최대만), "1500-"(최소만) → { min, max }. 없는 쪽은 null, 잘못된 글이면 null
+function parseGoalRange(text) {
+  const m = /^([\d,]*)\s*([-~]?)\s*([\d,]*)\s*(?:kcal)?$/i.exec(text.trim());
+  if (!m) return null;
+  const [min, max] = m[2] ? [m[1], m[3]] : ["", m[1] && m[3] ? "?" : m[1] || m[3]];
+  const goal = { min: parseGoal(min), max: parseGoal(max) };
+  if ((min && goal.min == null) || (max && goal.max == null)) return null;
+  if (goal.min == null && goal.max == null) return null;
+  return goal.min != null && goal.max != null && goal.min > goal.max ? null : goal;
 }
 // g·ml 은 양을, 나머지(그릇, 알, 개…)는 수량을 입력
 const isWeight = (unit) => /^(g|ml)$/i.test(unit);
@@ -75,6 +91,7 @@ function withAmount(entry, amount, foods) {
 // ─────────────────────────────── 블록 읽기·쓰기
 //   foods: k-cals/foods.csv     ← 음식 목록 CSV (없으면 기본 위치)
 //   week-start: 일
+//   goal: 1500-2000            ← 하루 목표 칼로리. 2000 은 최대만, 1500- 는 최소만 (없으면 색을 칠하지 않음)
 //   2026-12-24: 33 1, 84 200    ← 음식 목록의 id 와 수량
 //   2026-12-23:                 ← 예전 형식도 읽음. 모두 id 로 바뀌면 한 줄로 저장
 //     물냉면 1그릇 385kcal
@@ -93,7 +110,7 @@ function parseEntry(text) {
 
 function parseSource(source) {
   // head: 날짜보다 위에 있는 줄 (설정·주석). 그대로 다시 씀
-  const data = { head: [], days: new Map(), foods: FOODS_PATH, weekStart: 1 };
+  const data = { head: [], days: new Map(), foods: FOODS_PATH, weekStart: 1, goal: { min: null, max: null } };
   let cur = null;
   for (const raw of source.split("\n")) {
     const line = raw.trim();
@@ -115,6 +132,13 @@ function parseSource(source) {
     const ws = /^week-start\s*:\s*(\S+)$/i.exec(line);
     if (ws && DOW[ws[1].toLowerCase()] != null) {
       data.weekStart = DOW[ws[1].toLowerCase()];
+      data.head.push(line);
+      continue;
+    }
+    const gl = /^goal\s*:(.*)$/i.exec(line);
+    const goal = gl && parseGoalRange(gl[1]);
+    if (goal) {
+      data.goal = goal;
       data.head.push(line);
       continue;
     }
@@ -195,6 +219,13 @@ const moveEntry = (key, index, old, to) => (data) => {
   const i = indexOfEntry(list, index, old);
   if (i < 0) return false;
   list.splice(to, 0, ...list.splice(i, 1));
+};
+
+// 최소·최대가 모두 null 이면 목표를 지움
+const setGoal = (goal) => (data) => {
+  data.goal = goal;
+  data.head = data.head.filter((line) => !/^goal\s*:/i.test(line));
+  if (goal.min != null || goal.max != null) data.head.push(`goal: ${goal.min != null ? `${goal.min}-` : ""}${goal.max ?? ""}`);
 };
 
 // ─────────────────────────────── 음식 CSV
@@ -524,6 +555,61 @@ function render(plugin, el, source, ctx) {
     state.day ? drawDay(state.day) : drawColumns();
   }
 
+  // 하루 목표 칼로리: 최소 ~ 최대. Enter 나 두 칸을 모두 벗어나면 저장, 비운 쪽은 제한 없음
+  function goalInput(head) {
+    const wrap = head.createDiv({ cls: "k-cals-goal", attr: { role: "group", "aria-label": "하루 목표 칼로리" } });
+    wrap.createSpan({ cls: "k-cals-goal-label", text: "목표" });
+    const saved = data.goal;
+    const field = (value, name) => {
+      const input = wrap.createEl("input", {
+        cls: "k-cals-goal-input",
+        attr: { type: "text", inputmode: "numeric", enterkeyhint: "done", autocomplete: "off", maxlength: "6", placeholder: name, "aria-label": `하루 목표 ${name} (kcal)` },
+      });
+      input.value = value ?? "";
+      return input;
+    };
+    const minEl = field(saved.min, "최소");
+    wrap.createSpan({ text: "~" });
+    const maxEl = field(saved.max, "최대");
+    const reset = () => {
+      minEl.value = saved.min ?? "";
+      maxEl.value = saved.max ?? "";
+    };
+    const isValid = (input) => !input.value.trim() || parseGoal(input.value) != null;
+    for (const input of [minEl, maxEl]) {
+      input.addEventListener("focus", () => {
+        state.edit = { key: "goal" }; // 입력하는 동안 음식 목록이 바뀌어도 다시 그리지 않게
+        input.select();
+      });
+      input.addEventListener("input", () => input.toggleClass("is-invalid", !isValid(input)));
+      input.addEventListener("keydown", (ev) => {
+        if (ev.isComposing) return;
+        if (ev.key === "Escape") reset();
+        if (ev.key === "Enter" || ev.key === "Escape") {
+          ev.preventDefault();
+          input.blur();
+        }
+      });
+      input.addEventListener("blur", () => {
+        setTimeout(() => {
+          if (document.hasFocus() && wrap.contains(document.activeElement)) return; // 옆 칸으로 옮겨 이어서 입력
+          if (state.edit?.key === "goal") state.edit = null;
+          if (!input.isConnected) return; // 입력 중에 다시 그려져 사라진 칸
+          if (!isValid(minEl)) minEl.value = saved.min ?? "";
+          if (!isValid(maxEl)) maxEl.value = saved.max ?? "";
+          let goal = { min: parseGoal(minEl.value), max: parseGoal(maxEl.value) };
+          if (goal.min != null && goal.max != null && goal.min > goal.max) {
+            new Notice("목표 최소값이 최대값보다 커서 저장하지 않았어요.");
+            reset();
+            goal = saved;
+          }
+          for (const el of [minEl, maxEl]) el.removeClass("is-invalid");
+          if (goal.min !== data.goal.min || goal.max !== data.goal.max) setTimeout(() => commit(setGoal(goal)), GOAL_SAVE_MS);
+        }, 0);
+      });
+    }
+  }
+
   function drawColumns() {
     const now = new Date();
     const today = dateKey(now);
@@ -546,6 +632,7 @@ function render(plugin, el, source, ctx) {
     const next = iconButton(head, "chevron-right", "다음", () => go(year >= thisYear ? null : year + 1));
     next.toggleClass("is-invisible", year == null);
     if (editable) {
+      goalInput(head);
       const rec = head.createEl("button", { cls: "k-cals-record", text: "+ 기록", attr: { type: "button", "aria-label": "오늘 먹은 음식 기록" } });
       // 날짜는 누를 때 계산 (자정을 넘겨 열려 있던 노트)
       rec.addEventListener("click", () =>
@@ -578,15 +665,23 @@ function render(plugin, el, source, ctx) {
           col.createDiv({ cls: "k-cals-cell is-outside" });
           continue;
         }
+        // 지난 날만 목표와 비교 (오늘은 아직 더 먹을 수 있음). 목록에 없는 음식이 있으면 실제 합계는 더 크므로 초과만 판단
+        const { min, max } = data.goal;
+        const judged = (min != null || max != null) && !!kcal && k < today;
+        const over = judged && max != null && total > max;
+        const under = judged && !missing && min != null && total < min;
+        const within = judged && !missing && !over && !under;
         // 날짜는 툴팁으로 (Obsidian 은 aria-label 을 툴팁으로 보여줌)
         const date = `${d.getMonth() + 1}월 ${d.getDate()}일 (${DOW_NAMES[d.getDay()]})`;
         const cell = col.createDiv({
           cls: "k-cals-cell",
           text: kcal,
-          attr: { role: "button", tabindex: "0", "aria-label": `${date}${kcal ? ` · ${kcal}kcal` : ""}${missing ? " · 목록에 없는 음식 있음" : ""}` },
+          attr: { role: "button", tabindex: "0", "aria-label": `${date}${kcal ? ` · ${kcal}kcal` : ""}${over ? " · 목표 초과" : under ? " · 목표 미달" : within ? " · 목표 달성" : ""}${missing ? " · 목록에 없는 음식 있음" : ""}` },
         });
         cell.toggleClass("is-today", k === today);
         cell.toggleClass("is-empty", !kcal);
+        cell.toggleClass("is-off", over || under);
+        cell.toggleClass("is-within", within);
         const open = () => {
           state.day = k;
           draw();

@@ -125,16 +125,18 @@ Put an empty block in a note. Records are written into the block.
 ```k-cals
 week-start: 일
 foods: k-cals/foods.csv
+goal: 1500-2000
 2026-12-24: 33 1, 84 200
 ```
 ````
 
 - **Columns:** one column per week, one row per weekday, each cell the day's total kcal (blank if nothing is recorded). Hover a cell for its date. It opens at `최근`: as many recent weeks as fit the block's width. `<` goes to this calendar year, then earlier years down to the first year with records; `>` comes back. A year that doesn't fit scrolls or drags sideways. Click a day to open it; `←` goes back.
 - **Quick record:** `+ 기록` at the top right adds a food to today without leaving the columns. Click today's cell to change the amount.
+- **Daily goal:** type a minimum and a maximum kcal in `목표` at the top right (`Enter` or leaving both fields saves, `Esc` cancels). Leave either side empty for no limit there; empty both to remove the goal. Past days outside the range get a light red background, past days within it light green. Today, future days and days without records stay gray. A day with a food missing from the list turns red only if it is already over the maximum, and otherwise stays gray, since its real total is unknown. Saved in the block as `goal: 1500-2000` (`goal: 2000` is a maximum only, `goal: 1500-` a minimum only).
 - **Day view:** `+ 추가` searches the food list (recently eaten foods first). Clicking a food, or moving to it with `↑` / `↓` and pressing `Enter`, adds it right away: `100` for foods measured in `g` / `ml`, `1` for the rest. Change the amount directly in the list with `‹` / `›` (by 10 for `g` / `ml`, by 1 for the rest) or by typing (`Enter` or leaving the field saves, `Esc` cancels). Press `×` twice to delete. Drag the handle on the left (or focus it and press `↑` / `↓`) to reorder.
 - **One line per day,** each record as `id amount`, separated by commas. The name, unit and kcal come from the food list, so editing a food's kcal also changes past days. A record whose id is not in the list is kept but not counted.
 - The older form (one record per line, `물냉면 1그릇 385kcal`) still works. The next save turns them into ids if the name, unit and kcal match the food list.
-- `week-start` (default Monday) and `foods` (default `k-cals/foods.csv`) are optional. Lines the plugin can't read are kept as they are and left out of the total.
+- `week-start` (default Monday), `foods` (default `k-cals/foods.csv`) and `goal` (default none) are optional. Lines the plugin can't read are kept as they are and left out of the total.
 
 ### Food list
 

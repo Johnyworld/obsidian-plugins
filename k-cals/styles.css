@@ -61,6 +61,46 @@
 .k-cals .k-cals-record:hover {
   background-color: color-mix(in srgb, var(--background-modifier-form-field) 85%, black);
 }
+/* 하루 목표 칼로리 */
+.k-cals-goal {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+/* 폰처럼 좁으면 숫자 칸만 (</> 버튼 자리를 침범하지 않게) */
+@container (max-width: 345px) {
+  .k-cals-goal-label {
+    display: none;
+  }
+}
+.k-cals .k-cals-goal + .k-cals-record {
+  margin-left: 6px;
+}
+.k-cals .k-cals-goal input.k-cals-goal-input {
+  width: 44px;
+  height: 26px;
+  min-height: 0;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  font-size: inherit;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+/* 테두리가 없으므로 입력 중에는 옅은 배경으로 표시 */
+.k-cals .k-cals-goal input.k-cals-goal-input:focus {
+  outline: none;
+  background: var(--background-modifier-hover);
+}
+.k-cals .k-cals-goal input.k-cals-goal-input.is-invalid {
+  color: var(--text-error);
+}
 .k-cals-btn.is-invisible {
   visibility: hidden;
 }
@@ -142,6 +182,13 @@
 /* 기록이 없는 날 (앞날 포함) */
 .k-cals-cell.is-empty {
   background: color-mix(in srgb, var(--text-normal) 4%, transparent);
+}
+/* 지난 날: 목표 범위를 벗어남 / 범위 안 */
+.k-cals-cell.is-off {
+  background: color-mix(in srgb, var(--color-red) 22%, transparent);
+}
+.k-cals-cell.is-within {
+  background: color-mix(in srgb, var(--color-green) 22%, transparent);
 }
 .k-cals-cell.is-outside {
   visibility: hidden;
@@ -408,6 +455,15 @@ div.k-cals-row-amount {
   .k-cals .k-cals-cell:hover {
     background: color-mix(in srgb, var(--text-normal) 16%, transparent);
   }
+  .k-cals .k-cals-cell.is-off:hover {
+    background: color-mix(in srgb, var(--color-red) 36%, transparent);
+  }
+  .k-cals .k-cals-cell.is-within:hover {
+    background: color-mix(in srgb, var(--color-green) 36%, transparent);
+  }
+  .k-cals .k-cals-goal input.k-cals-goal-input:hover {
+    background: var(--background-modifier-hover);
+  }
   .k-cals-modal .k-cals-item:hover {
     background: var(--background-modifier-hover);
   }
@@ -443,6 +499,12 @@ div.k-cals-row-amount {
   height: 36px;
   padding: 0 14px;
   border-radius: 8px; /* habit-calendar 의 새 습관 버튼과 같게 */
+}
+.is-mobile .k-cals .k-cals-goal input.k-cals-goal-input {
+  width: 44px;
+  height: 36px;
+  padding: 0;
+  font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
 }
 .is-mobile .k-cals .k-cals-add {
   height: 40px;

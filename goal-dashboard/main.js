@@ -162,7 +162,7 @@ const isPast = (done, month) => done != null && done < month;
 
 // ─────────────────────────────── 블록 읽기·쓰기
 const HEADERS = {
-  goal: "# 목표: id, 이름",
+  goal: "# 목표: id, 이름, 순서",
   number: "# 선행지표 (숫자형 0): 목표id, 이름, 목표수치, 시작월, 목표월, 0, 곡선(각도), 그룹, 시작수치, {달: 현재수치}, 화살표 단위",
   todo: "# 선행지표 (투두형 1): 목표id, 이름, , 시작월, 목표월, 1, 완수월, {할 일, 완수월}",
 };
@@ -213,11 +213,11 @@ function parseDone(text, ind, oldDate) {
   return Math.min(ind.end, Math.max(ind.start, Math.min(current, parseMonth(oldDate?.slice(0, 7)) ?? current)));
 }
 
-// 0.3 까지는 뒤에 연도가 있었음. 읽고 버림
+// 순서가 없으면 맨 뒤. 0.3 까지는 그 자리에 연도가 있었으므로 네 자리 숫자는 순서로 보지 않음
 function parseGoalLine(f) {
   if (f.length < 2 || f.length > 3 || !/^\d+$/.test(f[0]) || !unquote(f[1])) return null;
-  if (f.length === 3 && !/^[1-9]\d{3}$/.test(f[2])) return null;
-  return { id: +f[0], name: unquote(f[1]) };
+  if (f.length === 3 && !/^\d{1,4}$/.test(f[2])) return null;
+  return { id: +f[0], name: unquote(f[1]), order: f[2] && f[2].length < 4 ? +f[2] : Infinity };
 }
 // 목표의 기간 [시작, 끝] 달: 가장 이른 시작월 ~ 가장 늦은 목표월. 선행지표가 없으면 null
 function goalPeriod(goalId, indicators) {
@@ -297,8 +297,8 @@ const newIndicator = (goalId, type, start, end) => ({
   done: null, todos: [], // 투두형 (todos: { name, done })
 });
 
-function goalLine(g) {
-  return `${g.id}, ${quote(g.name)}`;
+function goalLine(g, index) {
+  return `${g.id}, ${quote(g.name)}, ${index + 1}`;
 }
 function indicatorLine(i) {
   const f = [i.goalId, quote(i.name), i.type === NUMBER ? i.to : "", monthKey(i.start), monthKey(i.end), i.type];
@@ -344,6 +344,11 @@ function parseSource(source) {
       else keep(line);
     }
   }
+  // 이 뒤로는 배열의 자리가 곧 순서. 저장할 때 1부터 다시 매김
+  data.goals = data.goals
+    .map((g, i) => [g, i])
+    .sort(([a, i], [b, j]) => (a.order === b.order ? i - j : a.order - b.order))
+    .map(([{ id, name }]) => ({ id, name }));
   // 목표가 없는 선행지표는 보여줄 곳이 없으므로 읽지 못한 줄로 둠
   for (const [ind, line] of found) {
     if (data.goals.some((g) => g.id === ind.goalId)) data.indicators.push(ind);
@@ -447,6 +452,11 @@ const moveIndicator = (ref, by) => (data) => {
   const b = data.indicators.indexOf(other);
   data.indicators[a] = other;
   data.indicators[b] = ind;
+};
+const moveGoal = (id, to) => (data) => {
+  const from = data.goals.findIndex((g) => g.id === id);
+  if (from < 0) return false;
+  data.goals.splice(to, 0, ...data.goals.splice(from, 1));
 };
 const nextGoalId = (data) => {
   // 목표 줄을 읽지 못했어도 그 id 를 다시 쓰지 않게 읽지 못한 줄도 봄
@@ -843,12 +853,13 @@ function render(plugin, el, source, ctx) {
     closePicker();
     root.empty();
     let page = state.pages[state.pages.length - 1];
-    if (page && !data.goals.some((g) => g.id === (page.kind === "goal" ? page.id : page.goalId))) {
+    if (page && page.kind !== "goals" && !data.goals.some((g) => g.id === (page.kind === "goal" ? page.id : page.goalId))) {
       // 다른 곳에서 지운 목표. 방금 저장했다면 이 화면만 아직 옛 내용일 수 있으므로 보던 화면은 남겨둠
       if (Date.now() - state.savedAt > REDRAW_MS) state.pages = [];
       page = null;
     }
     if (!page) drawMonth();
+    else if (page.kind === "goals") drawGoals();
     else if (page.kind === "goal") drawGoal(page);
     else drawIndicator(page);
 
@@ -871,11 +882,12 @@ function render(plugin, el, source, ctx) {
       state.month = m === current ? null : m;
       draw();
     };
-    const head = root.createDiv({ cls: "goal-dash-head" });
+    const head = root.createDiv({ cls: "goal-dash-head is-month" });
     iconButton(head, "chevron-left", "이전 달", () => go(month - 1));
     head.createSpan({ cls: "goal-dash-title is-month", text: monthTitle(month) });
     iconButton(head, "chevron-right", "다음 달", () => go(month + 1));
     if (month !== current) button(head, "이번 달", () => go(current), "is-small");
+    button(head, "모든 목표 보기", () => push({ kind: "goals" }), "is-small");
     if (editable) button(head, "+ 목표", () => editGoal(null), "is-end");
 
     const live = data.indicators.map(withPending);
@@ -886,11 +898,15 @@ function render(plugin, el, source, ctx) {
       const period = goalPeriod(goal.id, data.indicators);
       if (period && (month < period[0] || month > period[1])) continue;
       shown++;
-      const sec = root.createDiv({ cls: "goal-dash-goal" });
-      link(sec, "is-goal", goal.name, () => openGoal(goal.id));
+      // 왼쪽 목표 | 오른쪽 선행지표
+      const box = root.createDiv({ cls: "goal-dash-goal" });
+      const side = box.createDiv({ cls: "goal-dash-goal-head" });
+      link(side, "is-goal", goal.name, () => openGoal(goal.id)).setAttribute("aria-label", goal.name); // 잘린 이름은 툴팁으로
+      if (editable) iconButton(side, "plus", `${goal.name} 선행지표 추가`, () => openIndicator(goal.id, null));
+      const sec = box.createDiv({ cls: "goal-dash-goal-body" });
       const list = data.indicators.filter((i) => i.goalId === goal.id && isActive(i, month));
       const left = list.filter((i) => i.type === NUMBER || !isPast(doneMonthOf(i), month));
-      if (!left.length) sec.createDiv({ cls: "goal-dash-faint", text: list.length ? "이전 달까지 모두 마쳤어요." : period ? "이 달에는 선행지표가 없어요." : "아직 선행지표가 없어요." });
+      if (!left.length) sec.createDiv({ cls: "goal-dash-row goal-dash-faint", text: list.length ? "이전 달까지 모두 마쳤어요." : period ? "이 달에는 선행지표가 없어요." : "아직 선행지표가 없어요." });
       for (const ind of left) {
         if (ind.type === NUMBER) numberRow(sec, ind, plan.get(live[data.indicators.indexOf(ind)]), month, month === current);
         else todoRow(sec, ind, month);
@@ -900,7 +916,8 @@ function render(plugin, el, source, ctx) {
     if (data.unread) root.createDiv({ cls: "goal-dash-warning", text: `읽지 못한 줄이 ${data.unread}개 있어요. 블록의 원문을 확인해주세요.` });
   }
 
-  // 이름 | 시작 [막대] 목표 | 주간 목표 | ‹ 현재 › | 달성률
+  // 이름 | ‹ 시작 [막대] 목표 ›. 막대는 goal-meter 와 같은 모양: 가운데 현재 수치, 오른쪽 끝에 옅게 주간 목표
+  // goal-meter 가 <meter> 를 찾아 바꾸므로 <meter> 대신 div 로 그림
   function numberRow(parent, ind, p, month, isCurrent) {
     const ref = refOf(data, ind);
     const key = `now:${ind.goalId}:${ref.index}:${month}`;
@@ -909,36 +926,34 @@ function render(plugin, el, source, ctx) {
     link(name, "", ind.name, () => openIndicator(ind.goalId, ind));
     if (ind.group != null) name.createSpan({ cls: "goal-dash-tag", text: `그룹 ${ind.group}` });
 
-    row.createSpan({ cls: "goal-dash-min", text: fmt(p.min), attr: { "aria-label": "이 달 시작 수치" } });
-    const bar = row.createDiv({
-      cls: "goal-dash-bar",
+    const meter = row.createDiv({ cls: "goal-dash-meter" });
+    const minus = editable && iconButton(meter, "chevron-left", `${ind.name} 1칸 줄이기`, () => step(-1), `${key}:-`);
+    meter.createSpan({ cls: "goal-dash-min", text: fmt(p.min), attr: { "aria-label": "이 달 시작 수치" } });
+    const bar = meter.createDiv({ cls: "goal-dash-bar" });
+    const track = bar.createDiv({
+      cls: "goal-dash-track",
       attr: { role: "meter", "aria-label": `${ind.name} 이 달 달성률`, "aria-valuemin": "0", "aria-valuemax": "100" },
     });
-    const fill = bar.createDiv({ cls: "goal-dash-fill" });
-    if (isCurrent) bar.createDiv({ cls: "goal-dash-line" }).style.left = `${p.line}%`;
-    row.createSpan({ cls: "goal-dash-max", text: fmt(p.max), attr: { "aria-label": "이 달 목표 수치" } });
-    const week = row.createSpan({ cls: "goal-dash-week" });
+    const fill = track.createDiv({ cls: "goal-dash-fill" });
     if (isCurrent) {
-      week.setText(`주간 ${fmt(p.week)}`);
-      week.setAttribute("aria-label", "이번 주 마지막 날까지의 목표 수치");
+      track.createDiv({ cls: "goal-dash-line" }).style.left = `${p.line}%`;
+      bar.createSpan({ cls: "goal-dash-week", text: fmt(p.week), attr: { "aria-label": `이번 주 목표 ${fmt(p.week)}` } });
     }
+    meter.createSpan({ cls: "goal-dash-max", text: fmt(p.max), attr: { "aria-label": "이 달 목표 수치" } });
+    const plus = editable && iconButton(meter, "chevron-right", `${ind.name} 1칸 늘리기`, () => step(1), `${key}:+`);
 
-    const stepper = row.createDiv({ cls: "goal-dash-stepper" });
-    const percentEl = row.createSpan({ cls: "goal-dash-percent" });
     let value = nowOf(ind, month);
     const floor = nowOf(ind, month - 1); // 앞 달 수치. 이보다 뒤로 갈 수 없음
-    const steps = new Map(); // 방향 → 화살표 버튼
     const show = () => {
-      for (const [dir, b] of steps) b.setAttribute("aria-disabled", String(value === floor && dir !== directionOf(ind)));
+      for (const [dir, b] of [[-1, minus], [1, plus]]) if (b) b.setAttribute("aria-disabled", String(value === floor && dir !== directionOf(ind)));
       const percent = p.min === p.max ? (isBehind(ind, value, p.max) ? 0 : 100) : percentOf(p.min, p.max, value);
       fill.style.width = `${percent}%`;
       bar.dataset.pace = paceOf(percent, p.line);
-      bar.setAttribute("aria-valuenow", String(Math.floor(percent)));
-      percentEl.setText(`${Math.floor(percent)}%`); // 다 채우기 전에 100% 로 보이지 않게 내림
+      track.setAttribute("aria-valuenow", String(Math.floor(percent)));
     };
     show();
     if (!editable) {
-      stepper.createSpan({ text: fmt(value) });
+      bar.createSpan({ cls: "goal-dash-value", text: String(value) });
       return;
     }
     const step = (dir) => {
@@ -951,15 +966,12 @@ function render(plugin, el, source, ctx) {
       show();
       setNow(ref, month, value);
     };
-    const minus = iconButton(stepper, "chevron-left", `${ind.name} 1칸 줄이기`, () => step(-1), `${key}:-`);
-    const input = stepper.createEl("input", {
+    const input = bar.createEl("input", {
+      cls: "goal-dash-value",
       attr: { type: "text", inputmode: "decimal", enterkeyhint: "done", autocomplete: "off", "aria-label": `${ind.name} 현재 수치` },
     });
     input.dataset.key = key;
     input.value = state.edit?.key === key ? state.edit.value : String(value);
-    const plus = iconButton(stepper, "chevron-right", `${ind.name} 1칸 늘리기`, () => step(1), `${key}:+`);
-    steps.set(-1, minus).set(1, plus);
-    show();
 
     input.addEventListener("focus", () => state.edit?.key !== key && input.select());
     input.addEventListener("input", () => {
@@ -1046,24 +1058,98 @@ function render(plugin, el, source, ctx) {
     }).open();
   }
 
+  const periodText = (goalId) => [...new Set((goalPeriod(goalId, data.indicators) ?? []).map(monthKey))].join(" ~ ");
+
+  // ── 모든 목표
+  function drawGoals() {
+    const head = root.createDiv({ cls: "goal-dash-head" });
+    iconButton(head, "arrow-left", "뒤로", pop);
+    head.createSpan({ cls: "goal-dash-title", text: "모든 목표" });
+    if (editable) button(head, "+ 목표", () => editGoal(null), "is-end");
+    if (!data.goals.length) root.createDiv({ cls: "goal-dash-empty", text: "아직 목표가 없어요." });
+    const box = root.createDiv({ cls: "goal-dash-list" });
+    data.goals.forEach((goal, i) => {
+      const row = box.createDiv({ cls: "goal-dash-item" });
+      if (editable && data.goals.length > 1) gripButton(box, row, goal, i);
+      const b = link(row, "is-item", "", () => openGoal(goal.id));
+      b.createDiv({ cls: "goal-dash-item-name", text: goal.name });
+      const count = data.indicators.filter((x) => x.goalId === goal.id).length;
+      b.createDiv({ cls: "goal-dash-faint", text: count ? `${periodText(goal.id)} · 선행지표 ${count}개` : "선행지표 없음" });
+    });
+  }
+
+  // 줄 왼쪽 손잡이: 끌거나 ↑↓ 키로 순서 변경 (k-cals 의 하루 목록과 같은 방식)
+  function gripButton(box, row, goal, i) {
+    const grip = iconButton(row, "grip-vertical", `${goal.name} 순서 바꾸기`, () => {}, `grip:${goal.id}`);
+    grip.addClass("goal-dash-grip");
+    const move = (to) => save(moveGoal(goal.id, to));
+    grip.addEventListener("keydown", (e) => {
+      const by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+      if (!by) return;
+      e.preventDefault();
+      if (data.goals[i + by]) move(i + by);
+    });
+    // 모바일에서 사이드바 열기 제스처로 넘어가지 않도록
+    for (const t of ["touchstart", "touchmove"]) grip.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+    grip.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      const doc = root.ownerDocument;
+      const rows = [...box.children];
+      const rects = rows.map((x) => x.getBoundingClientRect());
+      let to = i;
+      row.addClass("is-dragging");
+      box.addClass("is-sorting");
+      const onMove = (e) => {
+        if (e.pointerId !== ev.pointerId) return;
+        if (!row.isConnected) return stop(); // 끄는 중에 다시 그려짐
+        e.preventDefault();
+        const dy = Math.max(rects[0].top - rects[i].top, Math.min(rects[rects.length - 1].bottom - rects[i].bottom, e.clientY - ev.clientY));
+        // 끄는 줄의 끝이 다른 줄의 가운데를 넘으면 그 자리로
+        const mid = (x) => (x.top + x.bottom) / 2;
+        to = i + rects.filter((x, n) => n > i && rects[i].bottom + dy > mid(x)).length - rects.filter((x, n) => n < i && rects[i].top + dy < mid(x)).length;
+        rows.forEach((x, n) => {
+          const shift = n === i ? dy : n > i && n <= to ? -rects[i].height : n < i && n >= to ? rects[i].height : 0;
+          x.style.transform = shift ? `translateY(${shift}px)` : "";
+        });
+      };
+      const stop = () => {
+        doc.removeEventListener("pointermove", onMove, true);
+        doc.removeEventListener("pointerup", onUp, true);
+        doc.removeEventListener("pointercancel", onUp, true);
+      };
+      const onUp = (e) => {
+        if (e.pointerId !== ev.pointerId) return;
+        stop();
+        if (!row.isConnected) return;
+        if (e.type === "pointerup" && to !== i) return move(to); // 저장되면 새 순서로 다시 그려짐
+        row.removeClass("is-dragging");
+        box.removeClass("is-sorting");
+        for (const x of rows) x.style.transform = "";
+      };
+      doc.addEventListener("pointermove", onMove, true);
+      doc.addEventListener("pointerup", onUp, true);
+      doc.addEventListener("pointercancel", onUp, true);
+    });
+  }
+
   function drawGoal(page) {
     const goal = data.goals.find((g) => g.id === page.id);
     const list = data.indicators.filter((i) => i.goalId === goal.id);
     const head = root.createDiv({ cls: "goal-dash-head" });
     iconButton(head, "arrow-left", "뒤로", pop);
     head.createSpan({ cls: "goal-dash-title", text: goal.name });
-    const period = goalPeriod(goal.id, data.indicators);
-    if (period) head.createSpan({ cls: "goal-dash-faint", text: [...new Set(period.map(monthKey))].join(" ~ ") });
+    head.createSpan({ cls: "goal-dash-faint", text: periodText(goal.id) });
     if (editable) {
       iconButton(head, "pencil", "목표 수정", () => editGoal(goal));
       iconButton(head, "trash-2", "목표 삭제", () =>
         new ConfirmModal(plugin.app, {
           title: "목표 삭제",
-          text: `'${goal.name}' 목표를 삭제할까요?${list.length ? ` 선행지표 ${list.length}개도 함께 삭제돼요.` : ""}`,
+          text: `'${goal.name}' 목표를 삭제할까요? ${list.length ? `연결된 선행지표 ${list.length}개와 그 기록도 모두 함께 삭제되며, ` : ""}되돌릴 수 없어요.`,
           ok: "삭제",
           onOk: async () => {
             if (!(await commit(removeGoal(goal.id)))) return;
-            state.pages = [];
+            state.pages = state.pages.filter((p) => p.kind === "goals");
             draw();
           },
         }).open()
@@ -1400,4 +1486,4 @@ module.exports = class GoalDashboardPlugin extends Plugin {
 };
 
 // 테스트용
-Object.assign(module.exports, { parseSource, serialize, applyToText, splitFields, milestone, replan, valueAt, setValue, recordValue, monthPlan, weekFraction, percentOf, paceOf, readDraft, draftOf, changedFields, refOf, findIndicator, patchIndicator, toggleTodo, addIndicator, removeIndicator, moveIndicator, nextGoalId, removeGoal, parseMonth, monthKey, render });
+Object.assign(module.exports, { parseSource, serialize, applyToText, splitFields, milestone, replan, valueAt, setValue, recordValue, monthPlan, weekFraction, percentOf, paceOf, readDraft, draftOf, changedFields, refOf, findIndicator, patchIndicator, toggleTodo, addIndicator, removeIndicator, moveIndicator, moveGoal, nextGoalId, removeGoal, parseMonth, monthKey, render });

@@ -136,13 +136,37 @@
 }
 
 /* ───────── 월간 뷰 */
-.goal-dash-goal + .goal-dash-goal {
-  margin-top: 16px;
+.goal-dash-head.is-month {
+  flex-wrap: wrap;
+}
+/* 왼쪽 목표 | 오른쪽 선행지표 = 1 : 2 */
+.goal-dash-goal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  column-gap: 16px;
+  padding: 6px 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.goal-dash-goal-head {
+  display: flex;
+  align-items: center;
+  align-self: start;
+  gap: 2px;
+  min-width: 0;
+  height: 32px; /* 선행지표 첫 줄과 높이를 맞춤 */
+}
+.goal-dash .goal-dash-link.is-goal,
+.goal-dash-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .goal-dash .goal-dash-link.is-goal {
   display: block;
-  margin-bottom: 2px;
   font-weight: var(--font-semibold);
+}
+.goal-dash-row.goal-dash-faint {
+  display: flex;
 }
 .goal-dash-name {
   display: flex;
@@ -155,44 +179,50 @@
   align-items: center;
 }
 .goal-dash-row.is-number {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px minmax(100px, 180px) 40px 72px 100px 40px;
-  grid-template-areas: "name min bar max week now percent";
-  column-gap: 6px;
-  font-variant-numeric: tabular-nums;
+  display: flex;
+  gap: 8px;
 }
-.goal-dash-row.is-number > .goal-dash-name { grid-area: name; }
-.goal-dash-min {
-  grid-area: min;
-  text-align: right;
+.goal-dash-row.is-number > .goal-dash-name {
+  flex: 1;
 }
-.goal-dash-max { grid-area: max; }
+/* ── 막대: goal-meter 와 같은 모양 (goal-meter/styles.css) */
+.goal-dash-meter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.goal-dash .goal-dash-meter .goal-dash-icon {
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+}
 .goal-dash-min,
 .goal-dash-max {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
+  min-width: 32px; /* 줄마다 막대 위치가 같게 */
+  font-family: var(--font-monospace);
+  font-size: calc(var(--font-smaller) - 2px);
+  font-variant-numeric: tabular-nums;
 }
-.goal-dash-week {
-  grid-area: week;
-  font-size: var(--font-ui-smaller);
-  white-space: nowrap;
-  color: var(--color-blue);
-}
-.goal-dash-percent {
-  grid-area: percent;
+.goal-dash-min {
   text-align: right;
 }
 .goal-dash-bar {
-  grid-area: bar;
   position: relative;
-  height: 10px;
-  border-radius: 5px;
+  width: 100px;
+  height: 16px;
+}
+.goal-dash-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  overflow: hidden;
   background: var(--background-modifier-border);
 }
-/* 막대 색: 목표 선까지 온 정도 (goal-meter 와 같은 색) */
+/* 목표 선까지 온 정도로 색이 바뀜 */
 .goal-dash-fill {
   height: 100%;
-  border-radius: 5px;
   background: #30a46c;
 }
 .goal-dash-bar[data-pace="red"] .goal-dash-fill { background: #e5484d; }
@@ -201,30 +231,62 @@
 /* 주간 목표 선 */
 .goal-dash-line {
   position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 2px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
   margin-left: -1px;
   background: #3b82f6;
+}
+/* 막대 안 주간 목표 (오른쪽 끝, 옅게) */
+.goal-dash-week {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 3px;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-monospace);
+  font-size: 9px;
+  line-height: 1;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+  opacity: 0.6;
+  text-shadow: 0 0 2px var(--background-primary), 0 0 2px var(--background-primary),
+    0 0 3px var(--background-primary);
   pointer-events: none;
 }
-.goal-dash-stepper {
-  grid-area: now;
+/* 막대 안 현재 수치. 누르면 바로 입력. 누르기 쉽게 막대보다 위아래로 4px 큼 */
+.goal-dash .goal-dash-bar .goal-dash-value {
+  position: absolute;
+  inset: -4px 0;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-.goal-dash .goal-dash-stepper input {
-  flex: 1;
-  width: 0;
-  min-width: 0;
-  height: 26px;
-  padding: 0 2px;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
   text-align: center;
-  font-size: inherit;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-monospace);
+  font-size: 11px;
+  font-weight: var(--font-semibold);
+  line-height: 1;
+  color: var(--text-normal);
+  text-shadow: 0 0 2px var(--background-primary), 0 0 2px var(--background-primary);
 }
-.goal-dash .goal-dash-stepper input.is-invalid {
+.goal-dash .goal-dash-bar input.goal-dash-value {
+  cursor: pointer;
+}
+.goal-dash .goal-dash-bar input.goal-dash-value:focus {
+  cursor: text;
+}
+.goal-dash-bar:focus-within .goal-dash-track {
+  outline: 2px solid var(--background-modifier-border-focus);
+}
+.goal-dash .goal-dash-bar input.goal-dash-value.is-invalid {
   color: var(--text-error);
 }
 
@@ -256,7 +318,35 @@
   overflow-wrap: anywhere;
 }
 
-/* ───────── 목표 페이지 */
+/* ───────── 모든 목표·목표 페이지 */
+.goal-dash-list.is-sorting {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.goal-dash-list.is-sorting .goal-dash-item {
+  transition: transform 120ms ease;
+}
+.goal-dash-list .goal-dash-item.is-dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--background-secondary);
+  transition: none;
+}
+.goal-dash .goal-dash-grip {
+  align-self: stretch;
+  height: auto;
+  color: var(--text-faint);
+  cursor: grab;
+  touch-action: none; /* 끌 때 화면이 스크롤되지 않게 */
+}
+.goal-dash .is-dragging .goal-dash-grip {
+  cursor: grabbing;
+}
+@media (prefers-reduced-motion: reduce) {
+  .goal-dash-list.is-sorting .goal-dash-item {
+    transition: none;
+  }
+}
 .goal-dash-item {
   display: flex;
   align-items: center;
@@ -265,6 +355,7 @@
 .goal-dash .goal-dash-link.is-item {
   display: block;
   flex: 1;
+  min-width: 0;
   padding: 8px 4px;
 }
 .goal-dash .goal-dash-link.is-item:hover {
@@ -584,19 +675,10 @@
   margin-bottom: 12px;
 }
 
-/* ───────── 좁은 폭: 이름과 현재 수치 / 막대 두 줄 */
-@container (max-width: 600px) {
-  .goal-dash-row.is-number {
-    grid-template-columns: minmax(28px, max-content) minmax(0, 1fr) minmax(28px, max-content) 64px 40px;
-    grid-template-areas:
-      "name name now now now"
-      "min bar max week percent";
-    row-gap: 2px;
-    padding: 4px 0;
-  }
-  .goal-dash-row.is-number .goal-dash-stepper {
-    justify-self: end;
-    width: 110px;
+/* ───────── 좁은 폭: 목표 아래에 선행지표 */
+@container (max-width: 560px) {
+  .goal-dash-goal {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .is-mobile .goal-dash {
@@ -612,11 +694,26 @@
 .is-mobile .goal-dash-todo {
   min-height: 34px;
 }
-.is-mobile .goal-dash-row.is-number .goal-dash-stepper {
-  width: 136px;
+.is-mobile .goal-dash .goal-dash-meter {
+  gap: 2px;
+}
+.is-mobile .goal-dash .goal-dash-meter .goal-dash-icon {
+  width: 30px;
+  height: 34px;
+}
+.is-mobile .goal-dash-bar {
+  width: 84px;
 }
 /* iOS: 16px 보다 작으면 입력할 때 화면이 확대됨 */
 .is-mobile .goal-dash input,
 .is-mobile .goal-dash select {
   font-size: 16px;
+}
+/* 막대 안 수치도 16px 로 두고, 11px 로 보이게 줄임 */
+.is-mobile .goal-dash .goal-dash-bar input.goal-dash-value {
+  left: 50%;
+  width: calc(100% / 0.6875);
+  height: 24px;
+  font-size: 16px;
+  transform: translateX(-50%) scale(0.6875);
 }

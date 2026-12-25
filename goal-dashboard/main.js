@@ -506,6 +506,109 @@ function changedFields(before, after) {
   return Object.fromEntries(Object.entries(after).filter(([k, v]) => k !== "values" && k !== "done" && JSON.stringify(v) !== JSON.stringify(before[k])));
 }
 
+// ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달
+// 블록 안에 두면 잘릴 수 있어 body 에 띄움. 한 번에 하나만 열림
+let picker = null; // { anchor, close }
+const MONTH_COLS = 4;
+
+// opts: { label, value, min?, range?: [시작, 끝] (옅게 칠할 기간), extra?: { text, month }, onPick }
+function openMonthPicker(anchor, opts) {
+  picker?.close();
+  const doc = anchor.ownerDocument;
+  const win = doc.defaultView;
+  const min = opts.min ?? 1000 * 12;
+  const max = 9999 * 12 + 11;
+  const current = monthOf(new Date());
+  let cursor = opts.value; // 방향키로 움직이는 자리
+
+  const el = doc.body.createDiv({ cls: "goal-dash-picker", attr: { role: "dialog", "aria-label": `${opts.label} 선택` } });
+  const close = (refocus) => {
+    if (picker?.el !== el) return;
+    picker = null;
+    el.remove();
+    doc.removeEventListener("pointerdown", onOutside, true);
+    win.removeEventListener("scroll", onScroll, true);
+    win.removeEventListener("resize", onResize);
+    anchor.setAttribute("aria-expanded", "false");
+    if (refocus) anchor.focus({ preventScroll: true });
+  };
+  const onOutside = (e) => !el.contains(e.target) && !anchor.contains(e.target) && close();
+  const onScroll = (e) => !el.contains(e.target) && close();
+  const onResize = () => close();
+  const pick = (month) => {
+    close(true);
+    opts.onPick(month);
+  };
+
+  const head = el.createDiv({ cls: "goal-dash-picker-head" });
+  const nav = (icon, label, by) => {
+    const b = head.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": label } });
+    setIcon(b, icon);
+    b.addEventListener("click", () => move(cursor + by * 12));
+    return b;
+  };
+  const prev = nav("chevron-left", "이전 해", -1);
+  const title = head.createSpan({ cls: "goal-dash-picker-year", attr: { "aria-live": "polite" } });
+  const next = nav("chevron-right", "다음 해", 1);
+  const grid = el.createDiv({ cls: "goal-dash-picker-grid" });
+
+  function draw(focus) {
+    const year = Math.floor(cursor / 12);
+    title.setText(`${year}년`);
+    prev.disabled = year <= Math.floor(min / 12);
+    next.disabled = year >= Math.floor(max / 12);
+    grid.empty();
+    for (let m = year * 12; m < year * 12 + 12; m++) {
+      const b = grid.createEl("button", { text: `${(m % 12) + 1}월`, attr: { type: "button", "aria-label": monthTitle(m), "aria-pressed": String(m === opts.value), tabindex: m === cursor ? "0" : "-1" } });
+      b.disabled = m < min;
+      b.toggleClass("is-selected", m === opts.value);
+      b.toggleClass("is-range", !!opts.range && m >= opts.range[0] && m <= opts.range[1]);
+      b.toggleClass("is-current", m === current);
+      b.addEventListener("click", () => pick(m));
+      if (focus && m === cursor) b.focus({ preventScroll: true });
+    }
+  }
+  function move(to, focus) {
+    cursor = Math.min(max, Math.max(min, to));
+    draw(focus);
+  }
+
+  const foot = el.createDiv({ cls: "goal-dash-picker-foot" });
+  for (const x of [opts.extra, { text: "이번 달", month: current }]) {
+    if (!x || x.month < min) continue;
+    foot.createEl("button", { text: x.text, attr: { type: "button" } }).addEventListener("click", () => pick(x.month));
+  }
+
+  el.addEventListener("keydown", (e) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -MONTH_COLS, ArrowDown: MONTH_COLS, PageUp: -12, PageDown: 12 }[e.key];
+    if (e.key === "Escape") close(true);
+    else if (by && (grid.contains(e.target) || Math.abs(by) === 12)) move(cursor + by, true);
+    else if (e.key === "Tab") {
+      // 열려 있는 동안 포커스가 창 안에서 돎
+      const items = [...el.querySelectorAll("button:not(:disabled)")].filter((b) => b.tabIndex >= 0);
+      const edge = e.shiftKey ? items[0] : items[items.length - 1];
+      if (e.target !== edge) return;
+      (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  picker = { el, anchor, close };
+  move(cursor);
+  // 아래에 자리가 없으면 위에. 화면 밖으로 나가지 않게
+  const a = anchor.getBoundingClientRect();
+  const { offsetWidth: w, offsetHeight: h } = el;
+  const top = a.bottom + 4 + h <= win.innerHeight - 8 ? a.bottom + 4 : a.top - 4 - h;
+  el.style.left = `${Math.max(8, Math.min(a.left, win.innerWidth - w - 8))}px`;
+  el.style.top = `${Math.max(8, Math.min(top, win.innerHeight - h - 8))}px`;
+  doc.addEventListener("pointerdown", onOutside, true);
+  win.addEventListener("scroll", onScroll, true);
+  win.addEventListener("resize", onResize);
+  anchor.setAttribute("aria-expanded", "true");
+  move(cursor, true);
+}
+
 // ─────────────────────────────── 월간 목표 그래프: 선 그래프 아래에 달마다 칸을 맞춘 표
 //   원래 목표: 처음 세운 계획 / 기록: 지난달까지 / 새 목표: 이번 달부터, 지난달 기록에서 출발
 function drawChart(box, ind) {
@@ -624,7 +727,11 @@ function render(plugin, el, source, ctx) {
   const view = { state, paint, refresh: () => !state.pages.length && !state.focus && paint() };
   const child = new MarkdownRenderChild(el);
   child.onload = () => plugin.views.add(view);
-  child.onunload = () => plugin.views.delete(view);
+  const closePicker = () => picker && root.contains(picker.anchor) && picker.close();
+  child.onunload = () => {
+    closePicker();
+    plugin.views.delete(view);
+  };
   ctx.addChild(child);
 
   // ── 저장. 성공하면 true
@@ -733,6 +840,7 @@ function render(plugin, el, source, ctx) {
   }
 
   function paint() {
+    closePicker();
     root.empty();
     let page = state.pages[state.pages.length - 1];
     if (page && !data.goals.some((g) => g.id === (page.kind === "goal" ? page.id : page.goalId))) {
@@ -1053,40 +1161,37 @@ function render(plugin, el, source, ctx) {
 
     // 시작월을 고르면 목표월도 같은 달이 됨. 둘 다 비울 수 없음
     const months = form.createDiv({ cls: "goal-dash-pair" });
-    const monthInput = (parent, name, label) => {
-      const input = parent.createEl("input", { attr: { type: "month", "aria-label": label, placeholder: "2027-01" } });
-      input.value = monthKey(d[name]);
-      input.disabled = !editable;
-      fields[name] = input;
-      return input;
+    const monthButton = (name, label, options) => {
+      const b = field(months, label).createEl("button", { cls: "goal-dash-month", attr: { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false" } });
+      const text = b.createSpan();
+      setIcon(b.createSpan({ cls: "goal-dash-month-icon" }), "calendar");
+      b.disabled = !editable;
+      b.addEventListener("click", () => {
+        if (picker?.anchor === b) return picker.close(true);
+        openMonthPicker(b, { label, value: d[name], range: [d.start, d.end], ...options() });
+      });
+      fields[name] = b;
+      return () => {
+        text.setText(monthTitle(d[name]));
+        b.setAttribute("aria-label", `${label} ${monthTitle(d[name])}`);
+      };
     };
-    const startInput = monthInput(field(months, "시작월"), "start", "시작월");
-    const endBox = field(months, "목표월");
-    const endInput = monthInput(endBox, "end", "목표월");
-    if (editable) iconButton(endBox, "rotate-ccw", "목표월을 시작월과 같게", () => setMonths(d.start, d.start));
+    const showStart = monthButton("start", "시작월", () => ({ onPick: (m) => m !== d.start && setMonths(m, m) }));
+    const showEnd = monthButton("end", "목표월", () => ({
+      min: d.start,
+      extra: { text: "시작월과 같게", month: d.start },
+      onPick: (m) => setMonths(d.start, m),
+    }));
     const setMonths = (start, end) => {
       d.start = start;
       d.end = end;
-      startInput.value = monthKey(start);
-      endInput.value = monthKey(end);
+      showStart();
+      showEnd();
       showError(null);
       drawCurve();
     };
-    // 연도를 키보드로 치는 중간(0002년 등)에는 parseMonth 가 null 이므로 기다림
-    startInput.addEventListener("change", () => {
-      const m = parseMonth(startInput.value);
-      if (m != null && m !== d.start) setMonths(m, m);
-    });
-    startInput.addEventListener("blur", () => (startInput.value = monthKey(d.start)));
-    endInput.addEventListener("change", () => {
-      const m = parseMonth(endInput.value);
-      if (m != null) {
-        d.end = m;
-        showError(null);
-        drawCurve();
-      } else if (!endInput.value && !endInput.validity?.badInput) setMonths(d.start, d.start);
-    });
-    endInput.addEventListener("blur", () => (endInput.value = monthKey(d.end)));
+    showStart();
+    showEnd();
 
     let curveBox = null;
     let previewBox = null;
@@ -1288,6 +1393,9 @@ module.exports = class GoalDashboardPlugin extends Plugin {
         for (const v of this.views) v.refresh();
       }, 60 * 1000)
     );
+  }
+  onunload() {
+    picker?.close();
   }
 };
 

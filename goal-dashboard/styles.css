@@ -323,8 +323,8 @@
   transition: opacity 120ms ease;
 }
 /* 키보드로 왔을 때와 누르는 순간(모바일 포함)에는 그쪽만 */
-.goal-dash-side:is(:focus-visible, :active)::before,
-.goal-dash-side:is(:focus-visible, :active) svg {
+.goal-dash-side:is(:focus-visible, :active, .is-pressed)::before,
+.goal-dash-side:is(:focus-visible, :active, .is-pressed) svg {
   opacity: 1;
 }
 @media (hover: hover) {

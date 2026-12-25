@@ -10,6 +10,8 @@ const EASE_IN = 2;
 const DEFAULT_EASE = 2;
 const MAX_EASE = 10;
 const STEP_SAVE_MS = 600; // 화살표를 마지막으로 누르고 저장하기까지
+const TAP_MOVE = 20; // 손가락이 이보다(px) 움직이면 탭이 아님
+const TAP_AGAIN_MS = 700; // 탭하고 이 시간 안에는 연타 중으로 봄
 const REDRAW_MS = 1500; // 저장 뒤 이 시간 안에 다시 그려지면 저장 때문으로 봄
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -706,6 +708,67 @@ function drawChart(box, ind) {
 //   pending: 화살표로 바꾸고 아직 저장하지 않은 수치, edit: 입력 중인 칸 { key, value }, focus: 포커스가 있는 칸
 const viewState = new Map();
 
+// iOS: 버튼을 연타하면 블록 바깥에 커서가 생기면서 노트 편집기에 포커스가 가고 키보드가 올라옴
+// 탭의 기본 동작을 막고 click 만 직접 보냄. 입력칸은 포커스를 받아야 하므로 그대로 둠
+let lastTap = -Infinity; // 블록 안을 마지막으로 탭한 시각. 저장으로 블록이 새로 그려져도 이어지게 전역에 둠
+const FIELD = "select, input:not([type='checkbox'])";
+
+function ownTaps(root, state) {
+  const starts = new Map(); // 손가락 id → 누른 자리와 버튼
+  const release = (t) => {
+    const start = starts.get(t.identifier);
+    starts.delete(t.identifier);
+    state.touching = starts.size > 0;
+    start?.button?.removeClass("is-pressed");
+    return start;
+  };
+  root.addEventListener(
+    "touchstart",
+    (e) => {
+      for (const t of e.changedTouches) {
+        const button = t.target.closest("button");
+        button?.addClass("is-pressed");
+        starts.set(t.identifier, { x: t.clientX, y: t.clientY, button });
+      }
+      state.touching = true;
+      // 연타 중이면 누르는 순간부터 막음. 첫 탭은 스크롤일 수 있으므로 막지 않음
+      if (e.cancelable && !e.target.closest(FIELD) && performance.now() - lastTap < TAP_AGAIN_MS) e.preventDefault();
+    },
+    { passive: false }
+  );
+  root.addEventListener("touchcancel", (e) => [...e.changedTouches].forEach(release));
+  root.addEventListener("touchend", (e) => {
+    for (const t of e.changedTouches) {
+      const start = release(t);
+      if (!start || !e.cancelable) continue; // 스크롤이 시작됐으면 취소할 수 없음
+      if (t.target.closest(FIELD)) {
+        lastTap = -Infinity; // 입력칸은 키보드가 올라와야 함
+        continue;
+      }
+      e.preventDefault();
+      lastTap = performance.now();
+      if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > TAP_MOVE) continue;
+      // 기본 동작이 없으니 입력 중이던 칸에서도 직접 나옴
+      const active = root.ownerDocument.activeElement;
+      if (active !== root && root.contains(active) && active.matches(FIELD)) active.blur();
+      t.target.closest("button, input, label")?.click();
+    }
+  });
+}
+
+// 그래도 연타 중에 블록을 담은 편집기가 포커스를 받으면 바로 되돌림. 블록 바깥을 직접 탭한 것은 그대로 둠
+function guardEditorFocus(plugin) {
+  plugin.registerDomEvent(document, "touchstart", (e) => !e.target.closest?.(".goal-dash") && (lastTap = -Infinity), { capture: true, passive: true });
+  plugin.registerDomEvent(
+    document,
+    "focusin",
+    (e) => {
+      if (performance.now() - lastTap < TAP_AGAIN_MS && e.target.isContentEditable && e.target.querySelector(".goal-dash")) e.target.blur();
+    },
+    true
+  );
+}
+
 function render(plugin, el, source, ctx) {
   let data = parseSource(source);
   const info = ctx.getSectionInfo(el);
@@ -719,6 +782,7 @@ function render(plugin, el, source, ctx) {
   // 라이브 프리뷰에서 클릭 시 소스 편집으로 전환되거나, 입력 중의 키가 노트 편집기로 넘어가지 않도록
   root.addEventListener("mousedown", (e) => e.stopPropagation());
   root.addEventListener("click", (e) => e.stopPropagation());
+  ownTaps(root, state);
   // 숫자를 입력하다 바로 다른 버튼을 누르면, 버튼이 화면을 바꾸기 전에 입력을 마무리함
   let finishInput = null;
   root.addEventListener("click", () => finishInput?.(), true);
@@ -785,7 +849,9 @@ function render(plugin, el, source, ctx) {
     if (p) p.value = value;
     else state.pending.push({ ref, month, value });
     clearTimeout(state.timer);
-    state.timer = setTimeout(() => save(), STEP_SAVE_MS);
+    // 손가락이 닿아 있을 때 저장하면 블록이 새로 그려져 그 탭이 사라지므로, 뗀 뒤에 저장
+    const flush = () => (state.touching ? (state.timer = setTimeout(flush, STEP_SAVE_MS)) : save());
+    state.timer = setTimeout(flush, STEP_SAVE_MS);
   };
   // 아직 저장하지 않은 수치까지 반영한 그 달의 현재 수치
   const withPending = (ind) => {
@@ -1476,6 +1542,7 @@ class ConfirmModal extends Modal {
 module.exports = class GoalDashboardPlugin extends Plugin {
   onload() {
     this.views = new Set(); // 화면에 떠 있는 블록들
+    guardEditorFocus(this);
     this.registerMarkdownCodeBlockProcessor("goal-dashboard", (source, el, ctx) => render(this, el, source, ctx));
     let today = dateKey(new Date());
     this.registerInterval(

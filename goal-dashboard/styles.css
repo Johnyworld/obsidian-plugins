@@ -144,8 +144,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   column-gap: 16px;
-  padding: 6px 0;
-  border-top: 1px solid var(--background-modifier-border);
+  padding: 8px 0;
 }
 .goal-dash-goal-head {
   display: flex;
@@ -415,7 +414,6 @@
 .goal-dash-item {
   display: flex;
   align-items: center;
-  border-top: 1px solid var(--background-modifier-border);
 }
 .goal-dash .goal-dash-link.is-item {
   display: block;

@@ -42,7 +42,7 @@
   font-weight: var(--font-semibold);
   color: var(--text-normal);
 }
-.goal-dash-title.is-month {
+.goal-dash-title.is-nav {
   min-width: 88px;
   text-align: center;
 }
@@ -136,36 +136,44 @@
 }
 
 /* ───────── 월간 뷰 */
-.goal-dash-head.is-month {
+.goal-dash-head.is-main {
   flex-wrap: wrap;
 }
-/* 왼쪽 목표 | 오른쪽 선행지표 = 1 : 2 */
-.goal-dash-goal {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  column-gap: 16px;
-  padding: 8px 0;
-}
-.goal-dash-goal-head {
+.goal-dash-right {
   display: flex;
   align-items: center;
-  align-self: start;
-  gap: 2px;
-  min-width: 0;
-  height: 32px; /* 선행지표 첫 줄과 높이를 맞춤 */
+  gap: 8px;
+  margin-left: auto;
 }
-.goal-dash .goal-dash-link.is-goal,
-.goal-dash-item-name {
+.goal-dash-views {
+  display: flex;
+  gap: 2px;
+}
+.goal-dash .goal-dash-views .goal-dash-icon {
+  background: transparent;
+  color: var(--text-faint);
+}
+.goal-dash .goal-dash-views .goal-dash-icon:hover {
+  color: var(--text-muted);
+}
+.goal-dash .goal-dash-views .goal-dash-icon.is-active {
+  color: var(--text-normal);
+}
+.goal-dash-subhead {
+  margin-top: 12px;
+}
+.goal-dash-item-name,
+.goal-dash .goal-dash-link.is-goal {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 월 뷰: 선행지표 이름 옆의 목표 이름. 자리가 모자라면 먼저 줄어듦 */
 .goal-dash .goal-dash-link.is-goal {
-  display: block;
-  font-weight: var(--font-semibold);
-}
-.goal-dash-row.goal-dash-faint {
-  display: flex;
+  flex: 0 100 auto;
+  min-width: 48px;
+  font-size: 11px;
+  color: var(--text-muted);
 }
 .goal-dash-name {
   display: flex;
@@ -382,7 +390,7 @@
   overflow-wrap: anywhere;
 }
 
-/* ───────── 모든 목표·목표 페이지 */
+/* ───────── 연 뷰·목표 페이지 */
 .goal-dash-list.is-sorting {
   user-select: none;
   -webkit-user-select: none;
@@ -738,11 +746,18 @@
   margin-bottom: 12px;
 }
 
-/* ───────── 좁은 폭: 목표 아래에 선행지표 */
+/* ───────── 좁은 폭: 목표 이름은 다음 줄로 */
 @container (max-width: 560px) {
-  .goal-dash-goal {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: 6px; /* 막대를 누르다 바로 위의 + 를 누르지 않게 */
+  .goal-dash-row > .goal-dash-name {
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+  .goal-dash-row {
+    padding-block: 3px;
+  }
+  .goal-dash .goal-dash-link.is-goal {
+    flex: 1 0 100%;
+    min-width: 0;
   }
 }
 .is-mobile .goal-dash {

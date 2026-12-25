@@ -1,7 +1,7 @@
 {
   "id": "rotein-goal-dashboard",
   "name": "Goal Dashboard",
-  "version": "0.9.4",
+  "version": "0.10.0",
   "minAppVersion": "1.1.0",
   "description": "```goal-dashboard 블록에 목표와 선행지표를 적고, 이번 달·이번 주 목표 수치와 달성률을 보여줍니다.",
   "author": "rotein",

@@ -192,8 +192,10 @@ Put an empty block in a note and press `+ 목표`. Everything is saved in the bl
 ```
 ````
 
-- **Month view:** the goals whose period includes that month, with their indicators for it. A goal's period runs from the earliest start month to the latest target month of its indicators. A goal without indicators is always shown. Goals are on the left, their indicators on the right (stacked on narrow screens). `+` next to a goal adds an indicator starting in the month shown. A number indicator is a meter that looks like goal-meter's: the month's start and target at its ends, the current value in the middle, and in the current month a blue line with the target for the end of this week, faint at the right. Click the left or right third of the bar to change the current value by one step (arrows show on hover), or click the middle and type. Bar colors and the line follow goal-meter's monthly period with weekly pace.
-- **All goals (`모든 목표 보기`):** every goal with its period and number of indicators. Drag the handle on the left (or focus it and press `↑` / `↓`) to reorder; the month view uses the same order.
+Switch between the two views with the icons at the top right. The choice is saved in the block (`view: year`; month is the default).
+
+- **Year view:** the goals whose period includes that year, with their period and number of indicators. A goal's period runs from the earliest start month to the latest target month of its indicators. Goals without indicators are listed at the bottom of every year. Drag the handle on the left (or focus it and press `↑` / `↓`) to reorder. There is one order for all years: only the goal you drag moves, right next to the goal you drop it by, so the other goals keep their order in every year.
+- **Month view:** the indicators for that month, in the order of their goals, each with its group and goal name (click it to open the goal). `+ 선행지표` adds one starting in the month shown, with a goal you pick. A number indicator is a meter that looks like goal-meter's: the month's start and target at its ends, the current value in the middle, and in the current month a blue line with the target for the end of this week, faint at the right. Click the left or right third of the bar to change the current value by one step (arrows show on hover), or click the middle and type. Bar colors and the line follow goal-meter's monthly period with weekly pace.
 - **Goal page:** click a goal's name. Lists its indicators; `⌃` / `⌄` change their order. Deleting a goal deletes its indicators too.
 - **Indicator page:** click an indicator. The type can only be chosen when creating it. Picking a start month sets the target month to the same month.
 - **Number type:** start and target values are spread over the months by a curve: linear, ease-in or ease-out with a steepness (1-10, 1 is linear). Whole-number goals get whole-number targets.
@@ -218,7 +220,7 @@ week-start: 월
 - Number indicator: `goal id, name, target, start month, target month, 0, curve(steepness), group, start value, {month: current value, ...}, arrow step`. Curves: `0` linear, `1` ease-out, `2` ease-in. Everything after the type is optional. Only the months whose value you changed are listed. A single number, as written before 0.2.0, is read as the value of the current month (or the nearest month of the period) and rewritten on the next save.
 - To-do indicator: `goal id, name, (empty), start month, target month, 1, completion month, {task, completion month}, ...`. Completion months are left out until done. In the form before 0.7.0 (`{task, 1, 2027-03-09}`), a done task gets the month of its due date (this month at the latest), and due dates are dropped on the next save.
 - Put names containing a comma or braces in double quotes.
-- `week-start` is optional (default Monday). Lines the plugin can't read are kept as they are, and the month view shows how many there are.
+- `week-start` (default Monday) and `view` (default `month`) are optional. Lines the plugin can't read are kept as they are, and the year and month views show how many there are.
 
 ## Notes
 

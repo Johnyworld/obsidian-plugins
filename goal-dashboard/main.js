@@ -916,7 +916,7 @@ function render(plugin, el, source, ctx) {
     if (data.unread) root.createDiv({ cls: "goal-dash-warning", text: `읽지 못한 줄이 ${data.unread}개 있어요. 블록의 원문을 확인해주세요.` });
   }
 
-  // 이름 | ‹ 시작 [막대] 목표 ›. 막대는 goal-meter 와 같은 모양: 가운데 현재 수치, 오른쪽 끝에 옅게 주간 목표
+  // 이름 | 시작 [막대] 목표. 막대는 goal-meter 와 같은 모양: 가운데 현재 수치, 오른쪽 끝에 옅게 주간 목표
   // goal-meter 가 <meter> 를 찾아 바꾸므로 <meter> 대신 div 로 그림
   function numberRow(parent, ind, p, month, isCurrent) {
     const ref = refOf(data, ind);
@@ -927,7 +927,6 @@ function render(plugin, el, source, ctx) {
     if (ind.group != null) name.createSpan({ cls: "goal-dash-tag", text: `그룹 ${ind.group}` });
 
     const meter = row.createDiv({ cls: "goal-dash-meter" });
-    const minus = editable && iconButton(meter, "chevron-left", `${ind.name} 1칸 줄이기`, () => step(-1), `${key}:-`);
     meter.createSpan({ cls: "goal-dash-min", text: fmt(p.min), attr: { "aria-label": "이 달 시작 수치" } });
     const bar = meter.createDiv({ cls: "goal-dash-bar" });
     const track = bar.createDiv({
@@ -940,7 +939,14 @@ function render(plugin, el, source, ctx) {
       bar.createSpan({ cls: "goal-dash-week", text: fmt(p.week), attr: { "aria-label": `이번 주 목표 ${fmt(p.week)}` } });
     }
     meter.createSpan({ cls: "goal-dash-max", text: fmt(p.max), attr: { "aria-label": "이 달 목표 수치" } });
-    const plus = editable && iconButton(meter, "chevron-right", `${ind.name} 1칸 늘리기`, () => step(1), `${key}:+`);
+    // 막대의 왼쪽·오른쪽 1/3 이 줄이기·늘리기 버튼, 가운데는 직접 입력
+    const side = (cls, icon, label, dir, k) => {
+      const b = iconButton(bar, icon, `${ind.name} ${label}`, () => step(dir), `${key}:${k}`);
+      b.addClass("goal-dash-side", cls);
+      return b;
+    };
+    const minus = editable && side("is-minus", "chevron-left", "1칸 줄이기", -1, "-");
+    const plus = editable && side("is-plus", "chevron-right", "1칸 늘리기", 1, "+");
 
     let value = nowOf(ind, month);
     const floor = nowOf(ind, month - 1); // 앞 달 수치. 이보다 뒤로 갈 수 없음
@@ -970,6 +976,7 @@ function render(plugin, el, source, ctx) {
       cls: "goal-dash-value",
       attr: { type: "text", inputmode: "decimal", enterkeyhint: "done", autocomplete: "off", "aria-label": `${ind.name} 현재 수치` },
     });
+    minus.after(input); // Tab 이 줄이기 → 입력 → 늘리기 순서로 가게
     input.dataset.key = key;
     input.value = state.edit?.key === key ? state.edit.value : String(value);
 

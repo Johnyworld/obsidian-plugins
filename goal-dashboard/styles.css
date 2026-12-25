@@ -192,12 +192,6 @@
   align-items: center;
   gap: 4px;
 }
-.goal-dash .goal-dash-meter .goal-dash-icon {
-  width: 22px;
-  height: 24px;
-  padding: 0;
-  justify-content: center;
-}
 .goal-dash-min,
 .goal-dash-max {
   min-width: 32px; /* 줄마다 막대 위치가 같게 */
@@ -277,13 +271,84 @@
   color: var(--text-normal);
   text-shadow: 0 0 2px var(--background-primary), 0 0 2px var(--background-primary);
 }
+/* 막대 양쪽 1/3: 줄이기·늘리기. 평소에는 안 보이고, 마우스를 올리면 어두워지며 흰 꺾쇠가 나옴 */
+.goal-dash .goal-dash-side {
+  position: absolute;
+  z-index: 1;
+  inset-block: -4px;
+  display: flex;
+  align-items: center;
+  width: 33.33%;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  color: #fff;
+  cursor: pointer;
+  touch-action: manipulation; /* 빠르게 두 번 눌러도 확대되지 않게 */
+  -webkit-tap-highlight-color: transparent;
+}
+.goal-dash .goal-dash-side.is-minus {
+  left: 0;
+  justify-content: flex-start;
+  --goal-dash-side-to: right;
+}
+.goal-dash .goal-dash-side.is-plus {
+  right: 0;
+  justify-content: flex-end;
+  --goal-dash-side-to: left;
+}
+.goal-dash-side::before {
+  content: "";
+  position: absolute;
+  inset: 4px 0;
+  background: linear-gradient(to var(--goal-dash-side-to), rgba(0, 0, 0, 0.75), transparent);
+}
+.goal-dash-side.is-minus::before {
+  border-radius: 4px 0 0 4px;
+}
+.goal-dash-side.is-plus::before {
+  border-radius: 0 4px 4px 0;
+}
+.goal-dash-side svg {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  stroke-width: 3px;
+}
+.goal-dash-side::before,
+.goal-dash-side svg {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+/* 키보드로 왔을 때와 누르는 순간(모바일 포함)에는 그쪽만 */
+.goal-dash-side:is(:focus-visible, :active)::before,
+.goal-dash-side:is(:focus-visible, :active) svg {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .goal-dash-bar:hover .goal-dash-side::before,
+  .goal-dash-bar:hover .goal-dash-side svg {
+    opacity: 0.7;
+  }
+  .goal-dash-bar .goal-dash-side:hover::before,
+  .goal-dash-bar .goal-dash-side:hover svg {
+    opacity: 1;
+  }
+  /* 꺾쇠와 겹치지 않게 */
+  .goal-dash-bar:has(.goal-dash-side):hover .goal-dash-week {
+    opacity: 0;
+  }
+}
 .goal-dash .goal-dash-bar input.goal-dash-value {
   cursor: pointer;
 }
 .goal-dash .goal-dash-bar input.goal-dash-value:focus {
   cursor: text;
 }
-.goal-dash-bar:focus-within .goal-dash-track {
+.goal-dash-bar:has(input:focus) .goal-dash-track {
   outline: 2px solid var(--background-modifier-border-focus);
 }
 .goal-dash .goal-dash-bar input.goal-dash-value.is-invalid {
@@ -679,6 +744,7 @@
 @container (max-width: 560px) {
   .goal-dash-goal {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px; /* 막대를 누르다 바로 위의 + 를 누르지 않게 */
   }
 }
 .is-mobile .goal-dash {
@@ -697,12 +763,16 @@
 .is-mobile .goal-dash .goal-dash-meter {
   gap: 2px;
 }
-.is-mobile .goal-dash .goal-dash-meter .goal-dash-icon {
-  width: 30px;
-  height: 34px;
-}
+/* 손가락으로 1/3 씩 누를 수 있게 막대를 넓히고, 누르는 자리는 위아래로 더 큼 */
 .is-mobile .goal-dash-bar {
-  width: 84px;
+  width: 132px;
+}
+.is-mobile .goal-dash .goal-dash-side {
+  inset-block: -9px;
+  padding: 0;
+}
+.is-mobile .goal-dash-side::before {
+  inset-block: 9px;
 }
 /* iOS: 16px 보다 작으면 입력할 때 화면이 확대됨 */
 .is-mobile .goal-dash input,

@@ -197,7 +197,8 @@ Put an empty block in a note and press `+ 목표`. Everything is saved in the bl
 - **Indicator page:** click an indicator. The type can only be chosen when creating it. Picking a start month sets the target month to the same month.
 - **Number type:** start and target values are spread over the months by a curve: linear, ease-in or ease-out with a steepness (1-10, 1 is linear). Whole-number goals get whole-number targets.
 - **Arrow step (`화살표 단위`):** how much `‹` / `›` and the arrow keys change the current value in the month view, for example `0.1`. Left empty, it is 1, or the last decimal place in use. Values you type are not rounded to it.
-- **To-do type:** done or not done. With sub-tasks, it is done when all of them are. The month view shows that month's sub-tasks, undated ones and unfinished earlier ones.
+- **To-do type:** done or not done. With sub-tasks, it is done when all of them are. Checking one in the month view records the month you are looking at as its completion month. It shows unchecked in earlier months and is hidden in later ones; checking it in an earlier month moves the completion month there.
+- Current values and checks are only changed in the month view, not on the indicator page.
 - **Groups:** indicators of one goal with the same group are done one after another within each month, in the goal page's order. With 22 and 25 chapters, halfway through the month the first is at 22 and the second at 2, instead of 11 and 13.
 - **New targets from what you did:** a month starts at the value recorded for the month before, and the months left are recalculated from there to the target, using the remaining part of the curve. If you kept to the plan, nothing changes. A past month keeps the target it had then. Once the target value is reached, later months count as 100%.
 - **Chart (indicator page, two months or longer):** the original targets (dashed), the records up to last month, and the new targets from this month on, with the numbers in a table below.
@@ -209,12 +210,12 @@ Put an empty block in a note and press `+ 목표`. Everything is saved in the bl
 week-start: 월
 1, 🇯🇵 JLPT N3 합격 - 모의고사
 1, 듀오링고 일본어, 85, 2027-01, 2027-12, 0, 1(2), 1, 0, {2027-01: 12, 2027-02: 20}
-1, 블로그, , 2027-01, 2027-12, 1, 0, {블로그 쓰기, 1, 2027-03-09}, {강의 듣기, 0, 2027-04-09}
+1, 블로그, , 2027-01, 2027-12, 1, {블로그 쓰기, 2027-03}, {강의 듣기}
 ```
 
 - Goal: `id, name`. A year after the name, as written before 0.4.0, is ignored and removed on the next save.
 - Number indicator: `goal id, name, target, start month, target month, 0, curve(steepness), group, start value, {month: current value, ...}, arrow step`. Curves: `0` linear, `1` ease-out, `2` ease-in. Everything after the type is optional. Only the months whose value you changed are listed. A single number, as written before 0.2.0, is read as the value of the current month (or the nearest month of the period) and rewritten on the next save.
-- To-do indicator: `goal id, name, (empty), start month, target month, 1, done, {task, done, date}, ...`
+- To-do indicator: `goal id, name, (empty), start month, target month, 1, completion month, {task, completion month}, ...`. Completion months are left out until done. In the form before 0.7.0 (`{task, 1, 2027-03-09}`), a done task gets the month of its due date (this month at the latest), and due dates are dropped on the next save.
 - Put names containing a comma or braces in double quotes.
 - `week-start` is optional (default Monday). Lines the plugin can't read are kept as they are, and the month view shows how many there are.
 

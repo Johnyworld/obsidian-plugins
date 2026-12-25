@@ -23,12 +23,6 @@ function parseMonth(text) {
   const m = /^(\d{4})-(\d{1,2})$/.exec(String(text ?? "").trim());
   return m && +m[1] >= 1000 && +m[2] >= 1 && +m[2] <= 12 ? +m[1] * 12 + +m[2] - 1 : null;
 }
-function parseDate(text) {
-  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(text ?? "").trim());
-  if (!m) return null;
-  const d = new Date(+m[1], +m[2] - 1, +m[3]);
-  return d.getMonth() === +m[2] - 1 && d.getDate() === +m[3] ? dateKey(d) : null;
-}
 function parseNumber(text) {
   const t = String(text ?? "").trim().replace(/,/g, "");
   return /^-?\d+(\.\d+)?$/.test(t) ? +t : null;
@@ -157,14 +151,20 @@ function paceOf(percent, line) {
   return ratio < 0.25 ? "red" : ratio < 0.5 ? "orange" : ratio < 0.75 ? "yellow" : "green";
 }
 
-// 하위 할 일이 있으면 모두 끝나야 달성
-const isDone = (ind) => (ind.todos.length ? ind.todos.every((t) => t.done) : ind.done);
+// 투두형의 완수월(done): 월간 뷰에서 체크한 달. 못 끝냈으면 null
+//   그 앞 달에는 체크 안 됨, 그 달에는 체크됨, 그 뒤로는 숨김
+// 하위 할 일이 있으면 마지막 것을 끝낸 달
+function doneMonthOf(ind) {
+  if (!ind.todos.length) return ind.done;
+  return ind.todos.every((t) => t.done != null) ? Math.max(...ind.todos.map((t) => t.done)) : null;
+}
+const isPast = (done, month) => done != null && done < month;
 
 // ─────────────────────────────── 블록 읽기·쓰기
 const HEADERS = {
   goal: "# 목표: id, 이름",
   number: "# 선행지표 (숫자형 0): 목표id, 이름, 목표수치, 시작월, 목표월, 0, 곡선(각도), 그룹, 시작수치, {달: 현재수치}, 화살표 단위",
-  todo: "# 선행지표 (투두형 1): 목표id, 이름, , 시작월, 목표월, 1, 달성, {할 일, 달성, 목표일}",
+  todo: "# 선행지표 (투두형 1): 목표id, 이름, , 시작월, 목표월, 1, 완수월, {할 일, 완수월}",
 };
 const HEADER_RE = /^# (목표|선행지표 \((숫자형 0|투두형 1)\)): /;
 
@@ -204,7 +204,14 @@ function splitFields(line) {
 const unquote = (v) => (/^"[\s\S]*"$/.test(v) && v.length > 1 ? v.slice(1, -1).replace(/""/g, '"') : v);
 const quote = (v) => (/[,"{}]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const cleanName = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
-const parseFlag = (v) => (v === "1" ? true : v === "0" || v === "" || v == null ? false : null);
+// 완수월. 0.6 까지는 1/0 이었으므로 1 은 이번 달(기간 밖이면 가까운 끝)로, 목표일이 있었으면 그 달로 읽음
+// → 달, 못 끝냈으면 null, 읽을 수 없으면 undefined
+function parseDone(text, ind, oldDate) {
+  if (!text || text === "0") return null;
+  if (text !== "1") return parseMonth(text) ?? undefined;
+  const current = monthOf(new Date());
+  return Math.min(ind.end, Math.max(ind.start, Math.min(current, parseMonth(oldDate?.slice(0, 7)) ?? current)));
+}
 
 // 0.3 까지는 뒤에 연도가 있었음. 읽고 버림
 function parseGoalLine(f) {
@@ -218,13 +225,12 @@ function goalPeriod(goalId, indicators) {
   return list.length ? [Math.min(...list.map((i) => i.start)), Math.max(...list.map((i) => i.end))] : null;
 }
 
-function parseTodo(text) {
+function parseTodo(text, ind) {
   const f = /^\{.*\}$/.test(text) ? splitFields(text.slice(1, -1)) : null;
-  if (!f || f.length > 3) return null;
+  if (!f || f.length > 3 || (f[2] && !/^\d{4}-\d{1,2}-\d{1,2}$/.test(f[2]))) return null;
   const name = unquote(f[0]);
-  const done = parseFlag(f[1]);
-  const date = f[2] ? parseDate(f[2]) : "";
-  return name && done != null && date != null ? { name, done, date } : null;
+  const done = parseDone(f[1], ind, f[2]);
+  return name && done !== undefined ? { name, done } : null;
 }
 
 // {2027-01: 12, 2027-02: 20}. 0.1 까지는 숫자 하나였으므로 이번 달(기간 밖이면 가까운 끝) 기록으로 읽음
@@ -258,10 +264,10 @@ function parseIndicatorLine(f) {
 
   if (ind.type === TODO) {
     if (rest.length && !rest[0].startsWith("{")) {
-      ind.done = parseFlag(rest.shift());
-      if (ind.done == null) return null;
+      ind.done = parseDone(rest.shift(), ind);
+      if (ind.done === undefined) return null;
     }
-    ind.todos = rest.filter(Boolean).map(parseTodo);
+    ind.todos = rest.filter(Boolean).map((t) => parseTodo(t, ind));
     return ind.todos.includes(null) ? null : ind;
   }
 
@@ -288,7 +294,7 @@ function parseIndicatorLine(f) {
 const newIndicator = (goalId, type, start, end) => ({
   goalId, name: "", type, start, end,
   from: 0, to: 0, values: [], curve: LINEAR, ease: DEFAULT_EASE, group: null, step: null, // 숫자형 (step: 화살표 단위, null 이면 자동)
-  done: false, todos: [], // 투두형
+  done: null, todos: [], // 투두형 (todos: { name, done })
 });
 
 function goalLine(g) {
@@ -300,7 +306,10 @@ function indicatorLine(i) {
     f.push(i.curve === LINEAR ? "0" : `${i.curve}(${i.ease})`, i.group ?? "", i.from);
     if (i.values.length || i.step != null) f.push(i.values.length ? `{${i.values.map(([m, x]) => `${monthKey(m)}: ${x}`).join(", ")}}` : "");
     if (i.step != null) f.push(i.step);
-  } else f.push(i.done ? 1 : 0, ...i.todos.map((t) => `{${quote(t.name)}, ${t.done ? 1 : 0}, ${t.date}}`));
+  } else {
+    if (i.done != null) f.push(monthKey(i.done));
+    f.push(...i.todos.map((t) => `{${quote(t.name)}${t.done == null ? "" : `, ${monthKey(t.done)}`}}`));
+  }
   return f.join(", ");
 }
 
@@ -492,9 +501,9 @@ function readDraft(d, goalId) {
   }
   return { ind };
 }
-// 고친 항목만 골라냄. 편집하는 동안 다른 곳에서 바뀐 값을 되돌리지 않게. 월별 수치는 이 화면에서 고치지 않음
+// 고친 항목만 골라냄. 편집하는 동안 다른 곳에서 바뀐 값을 되돌리지 않게. 월별 수치와 완수월은 이 화면에서 고치지 않음
 function changedFields(before, after) {
-  return Object.fromEntries(Object.entries(after).filter(([k, v]) => k !== "values" && JSON.stringify(v) !== JSON.stringify(before[k])));
+  return Object.fromEntries(Object.entries(after).filter(([k, v]) => k !== "values" && k !== "done" && JSON.stringify(v) !== JSON.stringify(before[k])));
 }
 
 // ─────────────────────────────── 월간 목표 그래프: 선 그래프 아래에 달마다 칸을 맞춘 표
@@ -590,7 +599,7 @@ function render(plugin, el, source, ctx) {
   const editable = !!info;
   const sKey = `${ctx.sourcePath}:${info ? info.lineStart : "?"}`;
   // 위치를 모르는 블록(임베드 등)끼리 화면이 섞이지 않게 저장하지 않음
-  const state = (editable && viewState.get(sKey)) || { month: null, pages: [], pending: [], timer: 0, edit: null, focus: null, open: new Set(), savedAt: 0 };
+  const state = (editable && viewState.get(sKey)) || { month: null, pages: [], pending: [], timer: 0, edit: null, focus: null, savedAt: 0 };
   if (editable) viewState.set(sKey, state);
 
   const root = el.createDiv({ cls: "goal-dash" });
@@ -772,10 +781,11 @@ function render(plugin, el, source, ctx) {
       const sec = root.createDiv({ cls: "goal-dash-goal" });
       link(sec, "is-goal", goal.name, () => openGoal(goal.id));
       const list = data.indicators.filter((i) => i.goalId === goal.id && isActive(i, month));
-      if (!list.length) sec.createDiv({ cls: "goal-dash-faint", text: period ? "이 달에는 선행지표가 없어요." : "아직 선행지표가 없어요." });
-      for (const ind of list) {
+      const left = list.filter((i) => i.type === NUMBER || !isPast(doneMonthOf(i), month));
+      if (!left.length) sec.createDiv({ cls: "goal-dash-faint", text: list.length ? "이전 달까지 모두 마쳤어요." : period ? "이 달에는 선행지표가 없어요." : "아직 선행지표가 없어요." });
+      for (const ind of left) {
         if (ind.type === NUMBER) numberRow(sec, ind, plan.get(live[data.indicators.indexOf(ind)]), month, month === current);
-        else todoRow(sec, ind, month, now);
+        else todoRow(sec, ind, month);
       }
     }
     if (!shown) root.createDiv({ cls: "goal-dash-empty", text: `이 달에 해당하는 목표가 없어요.${editable ? " '+ 목표'로 추가해보세요." : ""}` });
@@ -885,39 +895,28 @@ function render(plugin, el, source, ctx) {
     });
   }
 
-  function todoRow(parent, ind, month, now) {
+  function todoRow(parent, ind, month) {
     const ref = refOf(data, ind);
-    const key = `todo:${ind.goalId}:${ref.index}`;
+    const key = `todo:${ind.goalId}:${ref.index}:${month}`;
     const row = parent.createDiv({ cls: "goal-dash-row is-todo" });
     const total = ind.todos.length;
+    const done = doneMonthOf(ind) === month; // 이 뒤의 달에 끝낸 것은 아직 안 한 것으로 보임
+    // 체크하면 보고 있는 달이 완수월이 됨
+    const doneBy = (checked) => (checked ? month : null);
     // 하위 할 일이 있으면 그것으로 달성 여부가 정해지므로 직접 누를 수 없음
-    checkbox(row, isDone(ind), ind.name, key, total ? null : (done) => save(patchIndicator(ref, { done })));
+    checkbox(row, done, ind.name, key, total ? null : (checked) => save(patchIndicator(ref, { done: doneBy(checked) })));
     const name = row.createDiv({ cls: "goal-dash-name" });
-    link(name, isDone(ind) ? "is-done" : "", ind.name, () => openIndicator(ind.goalId, ind));
+    link(name, done ? "is-done" : "", ind.name, () => openIndicator(ind.goalId, ind));
     if (!total) return;
-    row.createSpan({ cls: "goal-dash-faint", text: `${ind.todos.filter((t) => t.done).length}/${total}` });
+    row.createSpan({ cls: "goal-dash-faint", text: `${ind.todos.filter((t) => t.done != null && t.done <= month).length}/${total}` });
 
-    // 이 달에 볼 것: 목표일이 없거나, 이 달이거나, 지났는데 못 끝낸 것
-    const inMonth = (t) => {
-      const m = parseMonth(t.date.slice(0, 7));
-      return m == null || m === month || (m < month && !t.done);
-    };
-    const isOpen = state.open.has(key);
     const list = parent.createDiv({ cls: "goal-dash-todos" });
     ind.todos.forEach((t, i) => {
-      if (!isOpen && !inMonth(t)) return;
+      if (isPast(t.done, month)) return;
       const item = list.createEl("label", { cls: "goal-dash-todo" });
-      checkbox(item, t.done, t.name, `${key}:${i}`, (done) => save(toggleTodo(ref, i, t.name, done)));
-      item.createSpan({ cls: `goal-dash-todo-name${t.done ? " is-done" : ""}`, text: t.name });
-      if (t.date) item.createSpan({ cls: `goal-dash-date${!t.done && t.date < dateKey(now) ? " is-late" : ""}`, text: t.date });
+      checkbox(item, t.done === month, t.name, `${key}:${i}`, (checked) => save(toggleTodo(ref, i, t.name, doneBy(checked))));
+      item.createSpan({ cls: `goal-dash-todo-name${t.done === month ? " is-done" : ""}`, text: t.name });
     });
-    const hidden = ind.todos.filter((t) => !inMonth(t)).length;
-    if (hidden) {
-      link(list, "is-more", isOpen ? "이 달 할 일만 보기" : `다른 달 할 일 ${hidden}개`, () => {
-        isOpen ? state.open.delete(key) : state.open.add(key);
-        draw();
-      });
-    }
   }
 
   // ── 목표 페이지
@@ -977,8 +976,8 @@ function render(plugin, el, source, ctx) {
         ind.type === NUMBER
           ? `${fmt(ind.from)} → ${fmt(ind.to)} · 현재 ${fmt(now)} (${Math.floor(percentOf(ind.from, ind.to, now))}%)`
           : ind.todos.length
-            ? `할 일 ${ind.todos.filter((t) => t.done).length}/${ind.todos.length}`
-            : ind.done ? "달성" : "미달성";
+            ? `할 일 ${ind.todos.filter((t) => t.done != null).length}/${ind.todos.length}`
+            : ind.done != null ? `${monthKey(ind.done)} 완수` : "미완수";
       b.createDiv({ cls: "goal-dash-faint", text: `${period} · ${progress}` });
       if (editable && list.length > 1) {
         const up = iconButton(row, "chevron-up", `${ind.name} 위로`, () => save(moveIndicator(ref, -1)));
@@ -1153,7 +1152,6 @@ function render(plugin, el, source, ctx) {
       box.createDiv({ cls: "goal-dash-label", text: "하위 할 일" });
       d.todos.forEach((t, i) => {
         const row = box.createDiv({ cls: "goal-dash-todo-edit" });
-        checkbox(row, t.done, "달성", `edit:${i}`, (done) => (t.done = done));
         const name = row.createEl("input", { attr: { type: "text", placeholder: "할 일", "aria-label": "할 일 이름", autocomplete: "off" } });
         name.value = t.name;
         name.addEventListener("input", () => (t.name = name.value));
@@ -1162,10 +1160,8 @@ function render(plugin, el, source, ctx) {
           e.preventDefault();
           add();
         });
-        const date = row.createEl("input", { attr: { type: "date", "aria-label": "목표일" } });
-        date.value = t.date;
-        date.addEventListener("change", () => (t.date = parseDate(date.value) ?? ""));
-        name.disabled = date.disabled = !editable;
+        name.disabled = !editable;
+        if (t.done != null) row.createSpan({ cls: "goal-dash-faint", text: `${monthKey(t.done)} 완수` });
         if (editable) {
           iconButton(row, "x", "할 일 삭제", () => {
             d.todos.splice(i, 1);
@@ -1175,15 +1171,12 @@ function render(plugin, el, source, ctx) {
         if (focusLast && i === d.todos.length - 1) name.focus();
       });
       const add = () => {
-        d.todos.push({ name: "", done: false, date: "" });
+        d.todos.push({ name: "", done: null });
         drawTodos(box, true);
       };
       if (editable) button(box, "+ 할 일", add, "is-small");
-      if (!d.todos.length) {
-        const label = box.createEl("label", { cls: "goal-dash-todo" });
-        checkbox(label, d.done, "달성", "edit:done", (done) => (d.done = done));
-        label.createSpan({ text: "달성함" });
-      }
+      const hint = !d.todos.length && d.done != null ? `${monthKey(d.done)}에 완수했어요. ` : "";
+      box.createDiv({ cls: "goal-dash-hint is-below", text: `${hint}체크는 월간 뷰에서 해요.` });
     }
 
     const error = form.createDiv({ cls: "goal-dash-error", attr: { role: "alert" } });

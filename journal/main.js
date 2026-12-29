@@ -298,6 +298,17 @@ class Store {
     this.forget(file.path);
     if (!ok) throw new Error(STALE);
   }
+  // 항목 삭제. 남은 글이 하나도 없으면 파일도 휴지통으로 (속성이나 다른 글이 있으면 둠)
+  async remove(folder, key, item) {
+    await this.edit(folder, key, (text) => removeItem(text, item));
+    const { vault, fileManager } = this.app;
+    const file = this.file(folder, key);
+    if (!file || (await vault.read(file)).trim()) return;
+    // trashFile: 설정의 '삭제된 파일' 방식을 따름 (Obsidian 1.6.6+)
+    if (fileManager?.trashFile) await fileManager.trashFile(file);
+    else await vault.trash(file, true);
+    this.forget(file.path);
+  }
   async append(folder, key, lines) {
     const { vault } = this.app;
     const file = this.file(folder, key);
@@ -771,7 +782,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
       b.toggleClass("is-danger", sure);
       b.addEventListener("click", () => {
         const { state, to, act, mode } = a;
-        if (sure) run(() => store.edit(folder, key, (t) => removeItem(t, it)));
+        if (sure) run(() => store.remove(folder, key, it));
         else if (mode) select({ ...sel, mode });
         else if (to) moveTo(key, it, to);
         else if (act === "task") run(() => store.edit(folder, key, (t) => memoToTask(t, it)));
@@ -945,5 +956,5 @@ module.exports = class JournalPlugin extends Plugin {
 // 테스트용
 Object.assign(module.exports, {
   parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
-  parseSource, actionsFor, suggestTarget, validKey, labelOf, render,
+  Store, parseSource, actionsFor, suggestTarget, validKey, labelOf, render,
 });

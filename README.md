@@ -80,6 +80,8 @@ Drag a habit chip to change the order (on touch, press and hold first). The new 
 
 The two icon buttons in the header switch between the calendar and a heatmap (one column per week, like GitHub's contribution graph). The choice is saved in the block as `view: heatmap`.
 
+Click the month in the calendar's header to jump to any month.
+
 The heatmap starts at `최근`: as many recent weeks as fit the block's width. `<` goes back to this calendar year, then earlier years, down to the earliest year with records; `>` comes back. A year that doesn't fit scrolls sideways (no scrollbar) and opens at December.
 
 - **전체:** each day's cell gets a darker blue the more habits were done that day. Click a cell to check habits off and write memos, like on the calendar.

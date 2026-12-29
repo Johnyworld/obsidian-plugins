@@ -32,30 +32,125 @@ function validDate(y, m, d) {
 //   명상 #3b82f6 hidden:      ← 숨긴 습관 (전체보기에서 빠짐)
 //   view: heatmap             ← 히트맵 보기로 열기 (없으면 달력)
 //   view: habits              ← 습관별 보기로 열기 (줄 = 습관, 칸 = 날짜)
+//   2026-12: 28, 29(메모\n둘째 줄)  ← 날짜 뒤 괄호는 그날의 메모 (줄바꿈은 \n)
+//   (습관 아래 줄)  hidden-memo: 턱걸이 20개{5}  ← 5번 썼을 때 배지를 숨긴 메모
 const HABIT_RE = /^([^:]+?)(?:\s+(#[0-9a-fA-F]{3,8}))?(?:\s+(hidden))?\s*:\s*(.*)$/;
 const MONTH_RE = /^\s*(\d{4})-(\d{1,2})\s*:\s*(.*)$/;
 const FULL_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
 
-function parseDays(text, y, m, out) {
-  for (const tok of text.split(/[\s,]+/)) {
-    if (!tok) continue;
+// ── 메모
+// 저장할 때: 줄마다 앞뒤 공백을 지우고, 빈 줄을 없애 줄바꿈은 하나만 남김
+const cleanMemo = (text) =>
+  text
+    .split(/[\r\n]+/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join("\n");
+
+// 괄호 짝이 맞으면 그대로 두고, 안 맞을 때만 \( \) 로 씀
+function escapeMemo(memo) {
+  let depth = 0;
+  let balanced = true;
+  for (const c of memo) {
+    if (c === "(") depth++;
+    else if (c === ")" && --depth < 0) balanced = false;
+  }
+  let t = memo.replace(/\\/g, "\\\\");
+  if (!balanced || depth !== 0) t = t.replace(/[()]/g, "\\$&");
+  return t.replace(/\n/g, "\\n");
+}
+
+// 괄호 메모를 떼어내 memos에 담고, 그 자리에 \u0001번호\u0001 표시를 남김
+// (메모 안의 쉼표·세미콜론·날짜가 기록으로 읽히지 않게). 닫는 괄호가 없으면 줄 끝까지 메모
+function extractMemos(text, memos) {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "(") {
+      out += text[i];
+      continue;
+    }
+    let memo = "";
+    let depth = 1;
+    for (i++; i < text.length; i++) {
+      const c = text[i];
+      const next = text[i + 1];
+      if (c === "\\" && next && "n\\()".includes(next)) {
+        memo += next === "n" ? "\n" : next;
+        i++;
+        continue;
+      }
+      if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) break;
+      memo += c;
+    }
+    out = `${out.trimEnd()}\u0001${memos.length}\u0001 `;
+    memos.push(cleanMemo(memo));
+  }
+  return out;
+}
+
+// ── 자주 쓰는 메모: 짧은 메모를 여러 번 쓰면 배지로 보여줌. 횟수는 저장하지 않고 기록에서 셈
+const FREQ_MAX_LEN = 10; // 이 글자 수 미만만
+const FREQ_MIN = 3; // 이만큼 쓰면 나타나고, 숨긴 뒤에도 이만큼 더 쓰면 다시 나타남
+function memoCount(h, memo) {
+  let n = 0;
+  for (const m of h.memos.values()) if (m === memo) n++;
+  return n;
+}
+// 많이 쓴 순
+function frequentMemos(h) {
+  const counts = new Map();
+  for (const m of h.memos.values()) if ([...m].length < FREQ_MAX_LEN) counts.set(m, (counts.get(m) ?? 0) + 1);
+  return [...counts]
+    .filter(([m, n]) => n >= (h.hiddenMemos.get(m) ?? 0) + FREQ_MIN)
+    .sort((a, b) => b[1] - a[1])
+    .map(([m]) => m);
+}
+
+// 숨긴 메모 줄: `메모{숨길 때 쓴 횟수}` 를 쉼표로 이음. 메모 안의 { 는 \{ 로 씀
+const HIDDEN_MEMO_RE = /^\s+hidden-memo\s*:\s*(.*)$/;
+function parseHiddenMemos(text, out) {
+  for (const [, raw, n] of text.matchAll(/((?:\\.|[^\\{])+)\{(\d+)\}[\s,]*/g)) {
+    const memo = cleanMemo(raw.replace(/\\([n\\{])/g, (_, c) => (c === "n" ? "\n" : c)));
+    if (memo) out.set(memo, +n);
+  }
+}
+const serializeHiddenMemos = (map) =>
+  [...map].map(([m, n]) => `${m.replace(/[\\{]/g, "\\$&").replace(/\n/g, "\\n")}{${n}}`).join(", ");
+
+function parseDays(text, y, m, h, memos) {
+  const out = h.dates;
+  // 기간(10-12)에 붙은 메모는 마지막 날의 메모
+  const setMemo = (k, id) => {
+    if (id != null && memos[id] && out.has(k)) h.memos.set(k, memos[id]);
+  };
+  for (const raw of text.split(/[\s,]+/)) {
+    if (!raw) continue;
+    const [tok, memoId] = raw.split("\u0001");
     const r = /^(\d{1,2})(?:-(\d{1,2}))?$/.exec(tok);
     if (r) {
       const a = +r[1], b = r[2] ? +r[2] : a;
       for (let d = Math.min(a, b); d <= Math.max(a, b); d++) if (validDate(y, m, d)) out.add(keyOf(y, m, d));
+      setMemo(keyOf(y, m, Math.max(a, b)), memoId);
       continue;
     }
     const f = FULL_RE.exec(tok);
-    if (f && validDate(+f[1], +f[2] - 1, +f[3])) out.add(keyOf(+f[1], +f[2] - 1, +f[3]));
+    if (f && validDate(+f[1], +f[2] - 1, +f[3])) {
+      const k = keyOf(+f[1], +f[2] - 1, +f[3]);
+      out.add(k);
+      setMemo(k, memoId);
+    }
   }
 }
 
-function parseDates(text, out) {
+function parseDates(source, h) {
+  const memos = [];
+  const text = extractMemos(source, memos);
   // "2026-01: 2, 4; 2026-02: 1" 처럼 한 줄에 월 묶음을 여러 개 써도 됨
   for (const seg of text.split(";")) {
     const mm = MONTH_RE.exec(seg);
-    if (mm) parseDays(mm[3], +mm[1], +mm[2] - 1, out);
-    else parseDays(seg, NaN, NaN, out); // 전체 날짜만 인식
+    if (mm) parseDays(mm[3], +mm[1], +mm[2] - 1, h, memos);
+    else parseDays(seg, NaN, NaN, h, memos); // 전체 날짜만 인식
   }
 }
 
@@ -77,15 +172,20 @@ function parseSource(source) {
       data.view = VIEW_ALIAS[vw[1].toLowerCase()];
       continue;
     }
+    const hm = cur && HIDDEN_MEMO_RE.exec(line);
+    if (hm) {
+      parseHiddenMemos(hm[1], cur.hiddenMemos);
+      continue;
+    }
     if (cur && (MONTH_RE.test(line) || /^\s+/.test(line))) {
-      parseDates(line, cur.dates);
+      parseDates(line, cur);
       continue;
     }
     const h = HABIT_RE.exec(line.trim());
     if (!h) continue;
-    cur = { name: h[1].trim(), color: h[2] || null, hidden: !!h[3], dates: new Set() };
+    cur = { name: h[1].trim(), color: h[2] || null, hidden: !!h[3], dates: new Set(), memos: new Map(), hiddenMemos: new Map() };
     data.habits.push(cur);
-    parseDates(h[4], cur.dates);
+    parseDates(h[4], cur);
   }
   recolor(data);
   return data;
@@ -108,11 +208,13 @@ function serialize(data) {
   if (data.view !== "calendar") out.push(`view: ${data.view}`);
   for (const h of data.habits) {
     out.push(`${h.name}${h.color ? " " + h.color : ""}${h.hidden ? " hidden" : ""}:`);
+    if (h.hiddenMemos.size) out.push(`  hidden-memo: ${serializeHiddenMemos(h.hiddenMemos)}`);
     const byMonth = new Map();
     for (const k of [...h.dates].sort()) {
       const ym = k.slice(0, 7);
       if (!byMonth.has(ym)) byMonth.set(ym, []);
-      byMonth.get(ym).push(+k.slice(8));
+      const memo = h.memos.get(k);
+      byMonth.get(ym).push(+k.slice(8) + (memo ? `(${escapeMemo(memo)})` : ""));
     }
     for (const [ym, days] of byMonth) out.push(`  ${ym}: ${days.join(", ")}`);
   }
@@ -144,9 +246,11 @@ function closePopover() {
 const viewState = new Map(); // `${path}:${lineStart}` → { y, m, filter }
 
 // ─────────────────────────────── 블록 내용 저장 (블록 안쪽 줄만 다시 씀)
-function makeSaver(plugin, el, ctx, data) {
+// 팝오버가 열린 채 노트를 닫으면 getSectionInfo가 null이라, 블록이 그릴 때(info·source) 그대로인 경우에만 그 자리에 씀
+function makeSaver(plugin, el, ctx, data, info, source) {
   return async () => {
-    const sec = ctx.getSectionInfo(el);
+    const live = ctx.getSectionInfo(el);
+    const sec = live ?? info;
     const file = plugin.app.vault.getAbstractFileByPath(ctx.sourcePath);
     if (!sec || !file) return;
     const body = serialize(data);
@@ -165,6 +269,7 @@ function makeSaver(plugin, el, ctx, data) {
         }
       }
       if (end === -1) return text;
+      if (!live && lines.slice(sec.lineStart + 1, end).join("\n").trimEnd() !== source.trimEnd()) return text;
       lines.splice(sec.lineStart + 1, end - sec.lineStart - 1, ...(body ? body.split("\n") : []));
       return lines.join("\n");
     });
@@ -380,13 +485,7 @@ function render(plugin, el, source, ctx) {
   root.addEventListener("click", (e) => e.stopPropagation());
 
   const editable = !!info;
-  const save = makeSaver(plugin, el, ctx, data);
-
-  const toggle = (h, k) => {
-    h.dates.has(k) ? h.dates.delete(k) : h.dates.add(k);
-    draw();
-    save();
-  };
+  const save = makeSaver(plugin, el, ctx, data, info, source);
 
   function draw() {
     state.keepScroll?.();
@@ -490,7 +589,7 @@ function render(plugin, el, source, ctx) {
           plugin.app,
           { title: "새 습관", okText: "추가", color: suggestColor(data), existing: data.habits.map((h) => h.name) },
           (name, color) => {
-            data.habits.push({ name, color, hidden: false, dates: new Set() });
+            data.habits.push({ name, color, hidden: false, dates: new Set(), memos: new Map(), hiddenMemos: new Map() });
             recolor(data);
             draw();
             save();
@@ -670,14 +769,16 @@ function render(plugin, el, source, ctx) {
     save();
   }
 
-  // 날짜 칸 클릭: 단일 습관이면 바로 체크, 전체보기면 체크 팝오버
+  // 날짜 칸 클릭: 체크와 메모 팝오버. single이 있으면 그 습관만, 없으면 보이는 습관 전부
   function onDayClick(cell, k, label, single) {
-    if (single) return toggle(single, k);
-    const wasOpen = pop && pop.key === k && pop.owner === root;
+    const wasOpen = isActive(k, single);
     closePopover();
-    if (!wasOpen) openPopover(cell, k, label);
+    if (!wasOpen) openPopover(cell, k, label, single);
   }
-  const isActive = (k) => pop && pop.key === k && pop.owner === root;
+  const isActive = (k, h) => !!pop && pop.key === k && pop.habit === (h ?? null) && pop.owner === root;
+
+  // 메모가 있는 날: 칸 오른쪽 위 모서리에 작은 표시
+  const markMemo = (cell, k, habits) => cell.toggleClass("has-memo", habits.some((h) => h.memos.has(k)));
 
   // ── 달력
   function drawCalendar(single, visible) {
@@ -702,7 +803,9 @@ function render(plugin, el, source, ctx) {
 
       if (single) {
         if (single.dates.has(k)) cell.addClass("is-done");
+        markMemo(cell, k, [single]);
       } else {
+        markMemo(cell, k, visible);
         const dots = cell.createDiv({ cls: "habit-cal-dots" });
         for (const h of visible) {
           if (!h.dates.has(k)) continue;
@@ -713,7 +816,7 @@ function render(plugin, el, source, ctx) {
 
       if (!editable) continue;
       cell.addClass("is-clickable");
-      if (isActive(k)) cell.addClass("is-active");
+      if (isActive(k, single)) cell.addClass("is-active");
       cell.addEventListener("click", () => onDayClick(cell, k, `${m + 1}월 ${d}일`, single));
     }
   }
@@ -744,9 +847,10 @@ function render(plugin, el, source, ctx) {
         }
         cell.setAttribute("aria-label", `${date} · ${c}/${n}`);
       }
+      markMemo(cell, k, single ? [single] : visible);
       if (!editable) return;
       cell.addClass("is-clickable");
-      if (isActive(k)) cell.addClass("is-active");
+      if (isActive(k, single)) cell.addClass("is-active");
     });
     if (editable) {
       grid.addEventListener("click", (e) => {
@@ -815,7 +919,9 @@ function render(plugin, el, source, ctx) {
           cell.addClass("is-done");
           cell.style.setProperty("--habit-cal-color", h.dot);
         }
+        markMemo(cell, k, [h]);
         if (editable) cell.addClass("is-clickable");
+        if (isActive(k, h)) cell.addClass("is-active");
       });
     });
 
@@ -829,7 +935,10 @@ function render(plugin, el, source, ctx) {
     if (editable) {
       grid.addEventListener("click", (e) => {
         const cell = e.target.closest?.(".habit-heat-cell[data-k]");
-        if (cell) toggle(list[+cell.dataset.row].h, cell.dataset.k);
+        if (!cell) return;
+        const k = cell.dataset.k;
+        const [, mm, dd] = k.split("-").map(Number);
+        onDayClick(cell, k, `${mm}월 ${dd}일`, list[+cell.dataset.row].h);
       });
     }
 
@@ -837,8 +946,9 @@ function render(plugin, el, source, ctx) {
     dragToScroll(scroll);
   }
 
-  // 여러 습관 체크 팝오버: 체크할 때마다 바로 반영, 닫을 때 한 번만 저장
-  function openPopover(cell, k, label) {
+  // 체크 + 메모 팝오버: 바꿀 때마다 화면에 바로 반영, 닫을 때 한 번만 저장
+  // 메모는 한 날(체크한 날)에만 붙음. 습관이 하나면 메모 칸을 늘 보여주고, 적기 시작하면 저절로 체크됨
+  function openPopover(cell, k, label, single) {
     let changed = false;
     const el = document.body.createDiv({ cls: "habit-cal-pop" });
     el.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -850,23 +960,60 @@ function render(plugin, el, source, ctx) {
     setIcon(x, "x");
     x.addEventListener("click", () => closePopover());
 
+    const habits = single ? [single] : data.habits.filter((h) => !h.hidden);
     const list = el.createDiv({ cls: "habit-cal-pop-list" });
-    for (const h of data.habits.filter((h) => !h.hidden)) {
+    const memos = el.createDiv({ cls: "habit-cal-pop-memos" });
+    const fits = []; // 메모 칸 높이 맞추기
+    for (const h of habits) {
       const row = list.createDiv({ cls: "habit-cal-pop-item", attr: { role: "checkbox", tabindex: "0" } });
       row.style.setProperty("--habit-cal-color", h.dot);
       row.createSpan({ cls: "habit-cal-check" });
       row.createSpan({ cls: "habit-cal-pop-name", text: h.name });
+
+      const field = memos.createDiv({ cls: "habit-cal-memo" });
+      if (!single) {
+        const lb = field.createDiv({ cls: "habit-cal-memo-label" });
+        lb.createSpan({ cls: "habit-cal-dot" }).style.background = h.dot;
+        lb.createSpan({ text: h.name });
+      }
+      const badges = field.createDiv({ cls: "habit-cal-freq" });
+      const input = field.createEl("textarea", {
+        cls: "habit-cal-memo-input",
+        attr: { rows: single ? "3" : "1", placeholder: "메모를 입력하세요", "aria-label": `${h.name} 메모` },
+      });
+      let draft = h.memos.get(k) ?? ""; // 체크를 껐다 켜도 팝오버가 열려 있는 동안은 메모를 기억
+      input.value = draft;
+
+      const fit = () => {
+        input.style.height = "auto";
+        // scrollHeight에는 테두리가 빠져 있어 더해줌
+        if (input.scrollHeight) input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+      };
+      fits.push(fit);
       const sync = () => {
         const on = h.dates.has(k);
         row.toggleClass("is-checked", on);
         row.setAttribute("aria-checked", String(on));
+        field.toggleClass("is-off", !single && !on);
       };
       sync();
-      const flip = () => {
-        h.dates.has(k) ? h.dates.delete(k) : h.dates.add(k);
+      // 체크·메모를 데이터에 넣고 칸을 다시 그림 (팝오버는 body에 있어 유지됨)
+      const apply = (on) => {
+        const memo = on ? cleanMemo(draft) : "";
+        const redraw = on !== h.dates.has(k) || !!memo !== h.memos.has(k);
+        on ? h.dates.add(k) : h.dates.delete(k);
+        memo ? h.memos.set(k, memo) : h.memos.delete(k);
         changed = true;
+        if (!redraw) return;
         sync();
-        draw(); // 점·진하기 즉시 갱신 (팝오버는 body에 있어 유지됨)
+        draw();
+      };
+      const flip = () => {
+        const on = !h.dates.has(k);
+        input.value = on ? draft : "";
+        apply(on);
+        fit();
+        place();
       };
       row.addEventListener("click", flip);
       row.addEventListener("keydown", (e) => {
@@ -875,37 +1022,89 @@ function render(plugin, el, source, ctx) {
           flip();
         }
       });
+      const edited = () => {
+        draft = input.value;
+        apply(h.dates.has(k) || !!cleanMemo(draft));
+        fit();
+        place();
+      };
+      input.addEventListener("input", edited);
+
+      // 자주 쓰는 메모 배지: 누르면 채우고, x는 숨김. 목록은 열 때 정해 입력 중에 바뀌지 않음
+      const freq = frequentMemos(h);
+      for (const memo of freq) {
+        const badge = badges.createDiv({ cls: "habit-cal-freq-badge" });
+        const use = badge.createEl("button", { cls: "habit-cal-freq-use", text: memo, attr: { type: "button" } });
+        use.addEventListener("click", () => {
+          const now = cleanMemo(input.value);
+          if (now.split("\n").includes(memo)) return;
+          // 비었거나 다른 배지로 채운 상태면 바꾸고, 직접 적은 글이 있으면 지우지 않고 아랫줄에 덧붙임
+          input.value = !now || freq.includes(now) ? memo : `${now}\n${memo}`;
+          edited();
+        });
+        const hide = badge.createEl("button", {
+          cls: "habit-cal-freq-hide",
+          attr: { type: "button", "aria-label": `'${memo}' 숨기기` },
+        });
+        setIcon(hide, "x");
+        hide.addEventListener("click", () => {
+          h.hiddenMemos.set(memo, memoCount(h, memo));
+          changed = true;
+          badge.remove();
+          place();
+        });
+      }
     }
 
-    // 위치: 칸 아래, 화면 밖이면 위로 / 좌우는 화면 안으로
+    // 위치: 칸 아래, 화면 밖이면 위로 / 좌우는 화면 안으로. 키보드가 올라오면 보이는 영역 안으로
     const r = cell.getBoundingClientRect();
-    const pw = el.offsetWidth, ph = el.offsetHeight;
-    let left = Math.min(Math.max(8, r.left + r.width / 2 - pw / 2), window.innerWidth - pw - 8);
-    let top = r.bottom + 6;
-    if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 6);
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
+    const vv = window.visualViewport;
+    let above = null; // 열 때 정한 방향을 유지 (메모가 길어져도 위아래로 튀지 않게)
+    const place = () => {
+      const vh = Math.min(window.innerHeight, vv?.height ?? Infinity);
+      el.style.maxHeight = `${vh - 16}px`;
+      const pw = el.offsetWidth, ph = el.offsetHeight;
+      const left = Math.max(8, Math.min(r.left + r.width / 2 - pw / 2, window.innerWidth - pw - 8));
+      above ??= r.bottom + 6 + ph > vh - 8;
+      const top = Math.max(8, Math.min(above ? r.top - ph - 6 : r.bottom + 6, vh - ph - 8));
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+    };
+    fits.forEach((fit) => fit());
+    place();
 
     const onDown = (e) => {
       if (el.contains(e.target)) return;
-      // 같은 날짜를 다시 누르면 클릭 핸들러가 닫음 (여기서 닫으면 다시 열려버림)
+      // 같은 칸을 다시 누르면 클릭 핸들러가 닫음 (여기서 닫으면 다시 열려버림)
       if (root.contains(e.target) && e.target.closest?.(".is-active")) return;
+      // 터치: 저장하면 블록이 새로 그려지므로, 이어지는 클릭이 곧 사라질 블록에 팝오버를 열지 않게 막음
+      if (changed && e.type === "touchstart" && root.contains(e.target)) {
+        const block = (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+        };
+        root.addEventListener("click", block, { capture: true, once: true });
+        setTimeout(() => root.removeEventListener("click", block, { capture: true }), 600);
+      }
       closePopover();
     };
     const onKey = (e) => {
-      if (e.key === "Escape") closePopover();
+      if (e.key === "Escape" && !e.isComposing) closePopover();
     };
     document.addEventListener("mousedown", onDown, true);
     document.addEventListener("touchstart", onDown, true);
     document.addEventListener("keydown", onKey, true);
+    vv?.addEventListener("resize", place);
 
     pop = {
       key: k,
+      habit: single ?? null,
       owner: root,
       close: () => {
         document.removeEventListener("mousedown", onDown, true);
         document.removeEventListener("touchstart", onDown, true);
         document.removeEventListener("keydown", onKey, true);
+        vv?.removeEventListener("resize", place);
         el.remove();
         pop = null;
         draw();

@@ -45,10 +45,28 @@ To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plug
 ```habit
 운동하기 #e5484d:
   2026-01: 2, 4, 10-12
-  2026-02: 1
+  2026-02: 1, 3(5km 달리기\n무릎이 조금 아팠음)
 독서: 2026-01-02, 2026-01-04
 week-start: 일
 view: heatmap
+```
+
+### Checking off and memos
+
+Click a day's cell in any view to open a popover: checkboxes on top, memos below. With `전체` it lists every habit and shows a memo field for each checked one. With one habit picked, or in the habit-by-date view, it shows just that habit; typing a memo also checks the day. Changes are saved when the popover closes.
+
+A memo is kept in parentheses after its day: `2026-12: 29(first line\nsecond line)`. Line breaks are written as `\n`. Spaces around each line and blank lines are removed on save. Unpaired parentheses are written as `\(` and `\)`, and a backslash as `\\`. Unchecking a day deletes its memo. Days with a memo have a small mark in the cell's top right corner.
+
+### Frequent memos
+
+A memo shorter than 10 characters that a habit has used 3 times or more shows up as a small badge above that habit's memo field, most used first. Click it to fill in the memo. If you already typed something else, it is added on a new line. Counts come from the records and aren't stored.
+
+The `x` on a badge hides it until the memo has been used 3 more times. Only the hiding is stored, on a line under the habit, with the count at that moment. Hidden at 5 uses, a memo comes back at 8:
+
+```
+운동하기 #e5484d:
+  hidden-memo: 턱걸이 20개{5}, 자전거{12}
+  2026-12: 29(자전거)
 ```
 
 ### Habit chips
@@ -63,8 +81,8 @@ The two icon buttons in the header switch between the calendar and a heatmap (on
 
 The heatmap starts at `최근`: as many recent weeks as fit the block's width. `<` goes back to this calendar year, then earlier years, down to the earliest year with records; `>` comes back. A year that doesn't fit scrolls sideways (no scrollbar) and opens at December.
 
-- **전체:** each day's cell gets a darker blue the more habits were done that day. Click a cell to check habits off, like on the calendar.
-- **One habit:** done days are filled with the habit's color. Click a cell to toggle it.
+- **전체:** each day's cell gets a darker blue the more habits were done that day. Click a cell to check habits off and write memos, like on the calendar.
+- **One habit:** done days are filled with the habit's color. Click a cell to check it off or write a memo.
 
 ### Hiding a habit
 

@@ -243,12 +243,13 @@
   width: 10px;
   height: 10px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--text-normal) 8%, transparent);
+  background: color-mix(in srgb, var(--text-normal) 4%, transparent);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.journal-heat-cell.is-future {
-  opacity: 0.5;
+/* 그날 적은 것은 없고 그 달·그 해의 할 일이나 취소·이동한 일만 있는 날: 회색 (진하기는 JS가 --journal-lv 로 줌) */
+.journal-heat-cell.is-some {
+  background: color-mix(in srgb, var(--text-normal) var(--journal-lv), transparent);
 }
 .journal-heat-cell.is-lv {
   background: color-mix(in srgb, #3b82f6 var(--journal-lv), transparent);

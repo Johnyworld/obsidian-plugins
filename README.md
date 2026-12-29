@@ -268,7 +268,7 @@ All settings are optional. The defaults are `area/diary`, Monday and the calenda
 ### Calendar and heatmap
 
 - **Calendar:** each day shows a dot per item: blue ring to do, green done, gray memo. Cancelled and moved items aren't counted.
-- **Heatmap:** opens at `최근`, as many recent weeks as fit the block's width. `<` goes to this calendar year and earlier ones, `>` to next year and later ones. A year that doesn't fit scrolls sideways; you can drag it with the mouse. The more items a day has, the darker the blue.
+- **Heatmap:** opens at `최근`, as many recent weeks as fit the block's width. `<` goes to this calendar year and earlier ones, `>` to next year and later ones. A year that doesn't fit scrolls sideways; you can drag it with the mouse. The more a day has (to-dos, done and memos together), the darker the blue. A day with none of these is gray: the more to-dos its month and year have, plus its own cancelled and moved ones, the darker. Both colors have five shades, relative to the busiest day shown: blue always gives that day the darkest shade, gray starts from the lightest when there are fewer than five.
 
 ### Day popover
 

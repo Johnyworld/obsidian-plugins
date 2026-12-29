@@ -6,7 +6,13 @@ const DOW_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
 const VIEW_ALIAS = { calendar: "calendar", heatmap: "heatmap", 달력: "calendar", 히트맵: "heatmap" };
 const DEFAULT_FOLDER = "area/diary";
 const MAX_DOTS = 8; // 달력 한 칸에 보이는 점 수. 넘으면 +n
-const HEAT_MIN = 20; // 히트맵에서 가장 연한 색의 진하기(%)
+// 히트맵 진하기(%) 5단계: 보고 있는 기간에서 가장 많은 날 대비 비율로 정함
+const BLUE_LEVELS = [40, 55, 70, 85, 100];
+const GRAY_LEVELS = [8, 14, 20, 26, 32];
+// 가장 많은 날이 늘 가장 진함 (2개가 최대면 2개 = 5단계, 1개 = 3단계)
+const blueLevel = (n, max) => BLUE_LEVELS[Math.ceil((n / max) * 5) - 1];
+// 최대가 5개가 안 되면 옅은 단계부터 하나씩 씀 (2개가 최대면 1단계, 2단계)
+const grayLevel = (n, max) => GRAY_LEVELS[Math.ceil((n / Math.max(5, max)) * 5) - 1];
 // '최근' 히트맵: 블록 안쪽 폭에 들어가는 만큼의 주. 칸 크기·간격은 styles.css .journal-heat-grid 와 같게
 const HEAT_CELL = 10;
 const HEAT_GAP = 3;
@@ -93,11 +99,11 @@ function parseDoc(text) {
 }
 
 function countItems(items) {
-  const n = { todo: 0, done: 0, memo: 0 };
+  const n = { todo: 0, done: 0, memo: 0, off: 0 }; // off: 취소했거나 다른 문서로 옮긴 일
   for (const it of items) {
     if (!it.text) continue;
     if (it.kind === "task") {
-      if (it.state in n) n[it.state]++;
+      n[it.state in ARROW ? "off" : it.state]++;
     } else if (!it.fixed && !(it.kind === "text" && /^(#{1,6}\s|[-*_]{3,}$)/.test(it.text))) n.memo++;
   }
   return n;
@@ -702,7 +708,7 @@ function render(plugin, el, source, ctx) {
   }
 
   const describe = (k, c) =>
-    [labelOf(k), c?.todo && `할 일 ${c.todo}`, c?.done && `한 일 ${c.done}`, c?.memo && `메모 ${c.memo}`]
+    [labelOf(k), c?.todo && `할 일 ${c.todo}`, c?.done && `한 일 ${c.done}`, c?.memo && `메모 ${c.memo}`, c?.off && `취소·이동 ${c.off}`]
       .filter(Boolean)
       .join(" · ");
 
@@ -735,7 +741,9 @@ function render(plugin, el, source, ctx) {
     }
   }
 
-  // 한 열 = 한 주. 그날 적은 것(할 일 + 한 일 + 메모)이 많을수록 진하게
+  // 한 열 = 한 주. 그날 적은 것(할 일 + 한 일 + 메모)이 많을수록 진한 파란색
+  // 그날 적은 것이 없으면 회색: 그 달·그 해의 할 일 + 그날 취소했거나 옮긴 일이 많을수록 진하게
+  // 아무것도 없으면 빈 칸 색
   function drawHeatmap(counts, days, { from, to }, scrollX) {
     const recent = state.heatYear == null;
     const scroll = root.createDiv({ cls: "journal-heat-scroll" });
@@ -744,8 +752,15 @@ function render(plugin, el, source, ctx) {
       const dow = (cfg.weekStart + r) % 7;
       grid.createDiv({ cls: "journal-heat-dow", text: dow % 2 ? DOW_NAMES[dow] : "" }).style.gridRow = String(r + 2);
     }
-    const total = (c) => (c ? c.todo + c.done + c.memo : 0);
-    const max = Math.max(1, ...days.map(([, c]) => total(c)));
+    const tasks = (key) => (counts.get(key)?.todo ?? 0) + (counts.get(key)?.done ?? 0);
+    const total = (key) => tasks(key) + (counts.get(key)?.memo ?? 0);
+    const max = Math.max(1, ...days.map(([key]) => total(key)));
+    const others = (k) => tasks(k.slice(0, 7)) + tasks(k.slice(0, 4)) + (counts.get(k)?.off ?? 0);
+    let grayMax = 1;
+    for (let d = from; d <= to; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+      const k = dateKey(d);
+      if (!total(k)) grayMax = Math.max(grayMax, others(k));
+    }
     const lead = (from.getDay() - cfg.weekStart + 7) % 7;
     const tKey = todayKey();
     let todayCell = null;
@@ -763,7 +778,7 @@ function render(plugin, el, source, ctx) {
         lb.toggleClass("is-end", to - d < 14 * 86400000); // 끝 열에서는 글자가 밖으로 넘쳐 스크롤이 생기지 않게
       }
       const k = dateKey(d);
-      const n = total(counts.get(k));
+      const n = total(k);
       const cell = grid.createDiv({
         cls: "journal-heat-cell",
         attr: { "data-k": k, "aria-label": describe(k, counts.get(k)) },
@@ -771,10 +786,12 @@ function render(plugin, el, source, ctx) {
       cell.style.gridColumn = col;
       cell.style.gridRow = String(((lead + i) % 7) + 2);
       if (n) {
-        const pct = max === 1 ? 100 : HEAT_MIN + ((n - 1) / (max - 1)) * (100 - HEAT_MIN);
         cell.addClass("is-lv");
-        cell.style.setProperty("--journal-lv", `${Math.round(pct)}%`);
-      } else if (k > tKey) cell.addClass("is-future");
+        cell.style.setProperty("--journal-lv", `${blueLevel(n, max)}%`);
+      } else if (others(k)) {
+        cell.addClass("is-some");
+        cell.style.setProperty("--journal-lv", `${grayLevel(others(k), grayMax)}%`);
+      }
       if (k === tKey) (todayCell = cell).addClass("is-today");
     }
     // 첫 달이 중간부터 보일 때: 다음 달 이름과 겹치지 않을 만큼 떨어져 있으면 이름을 붙임
@@ -1195,5 +1212,5 @@ module.exports = class JournalPlugin extends Plugin {
 // 테스트용
 Object.assign(module.exports, {
   parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
-  Store, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
+  Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

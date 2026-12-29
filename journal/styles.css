@@ -393,6 +393,7 @@
 }
 .journal-sec-title {
   flex: 1;
+  line-height: 22px; /* 문서 안(리스트)과 팝오버의 줄 높이가 달라, 배지와 어긋나지 않게 고정 */
   font-weight: var(--font-semibold);
 }
 /* 기념일 배지: 제목과 버튼 사이를 채우고, 넘치면 옆으로 스크롤 */

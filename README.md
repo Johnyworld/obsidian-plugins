@@ -13,6 +13,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [k-cals](k-cals) | Food log in a ` ```k-cals ` block: each day's total calories in weekly columns, and a day view to add what you ate. Foods live in a CSV file. Works on mobile. |
 | [dashboard](dashboard) | Books, films and shows, Bible reading and games on one page from a ` ```dashboard ` block: what is in progress, and what was finished in the last year or a chosen year. |
 | [goal-dashboard](goal-dashboard) | Goals and their leading indicators in a ` ```goal-dashboard ` block: this month's target, this week's target line and how far you are. Works on mobile. |
+| [4dx](4dx) | 4DX goals in a ` ```4dx ` block: lag measures with a chart, their WIGs, lead measures with a scoreboard, and commitments as a checklist. Works on mobile. |
 | [journal](journal) | A simple bullet journal from a ` ```journal ` block: day, month and year notes on a calendar, heatmap or list. Click a day to read, add, check off and move items. Works on mobile. |
 
 ## Install
@@ -36,7 +37,7 @@ Priority: path argument > `OBSIDIAN_VAULTS` > typed input.
 - Pulls the latest version first (`git pull`), then overwrites `main.js`, `manifest.json` and `styles.css` in the vault.
 - Keeps each plugin's settings (`data.json`).
 - Replaces a symlinked plugin folder with a real copy, keeping its `data.json`. Symlinks don't sync to other devices such as an iPhone. After changing a plugin in this repo, run the script again to update your vaults.
-- Installs each plugin into a folder named after its `id`. `habit-calendar`, `csv-editor`, `dashboard`, `goal-dashboard` and `journal` use the ids `rotein-habit-calendar`, `rotein-csv-editor`, `rotein-dashboard`, `rotein-goal-dashboard` and `rotein-journal`, because the short ids are, or could be, used by unrelated plugins in the Obsidian store and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
+- Installs each plugin into a folder named after its `id`. `habit-calendar`, `csv-editor`, `dashboard`, `goal-dashboard`, `4dx` and `journal` use the ids `rotein-habit-calendar`, `rotein-csv-editor`, `rotein-dashboard`, `rotein-goal-dashboard`, `rotein-4dx` and `rotein-journal`, because the short ids are, or could be, used by unrelated plugins in the Obsidian store and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
 - Turns the plugins on in `community-plugins.json`. Restart Obsidian afterwards, and make sure Restricted mode is off.
 
 To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plugins/`, naming each folder after the `id` in its `manifest.json`.
@@ -241,6 +242,43 @@ week-start: 월
 - To-do indicator: `goal id, name, (empty), start month, target month, 1, completion month, {task, completion month}, ...`. Completion months are left out until done. In the form before 0.7.0 (`{task, 1, 2027-03-09}`), a done task gets the month of its due date (this month at the latest), and due dates are dropped on the next save.
 - Put names and memos containing a comma or braces in double quotes.
 - `week-start` (default Monday) and `view` (default `month`) are optional. Lines the plugin can't read are kept as they are, and the year and month views show how many there are.
+
+## 4dx
+
+Put an empty block in a note and press `+ 후행지표`. Everything is saved in the block.
+
+````
+```4dx
+```
+````
+
+- **First view:** a card for each lag measure. Click one to open it.
+- **Lag measure page:** a memo, a chart of the records with the targets as dashed lines, and the WIGs (`가중목`) as an accordion. Open a WIG to see its lead measure cards. `기록하기`, or a point on the chart, opens the records to add, change or delete them.
+- **WIG types:** `개선` (from one value to another) and `증감` (up or down by an amount or `%` from the value on the start date) are met once a record in the period reaches the target. `유지` (at or above / at or below a value for a number of days, in a row or in total) counts a day without a record as the value before it, and fails early once the days left are not enough.
+- **Lead measure card:** a square per cycle, or a bar without a cycle, a field to record a value for a date, and the commitments (`책무공약`) as a checklist. All of these save right on the card. The lead measure is met when every cycle is.
+- **Lead measure sentence:** write it yourself and put `{시작일}`, `{종료일}`, `{목표수치}` and `{반복주기}` where the values should go. The buttons under the field insert them at the cursor.
+- **Status:** `진행중` (in progress), `달성` (met before the end date), `성공` (met, period over), `실패` (missed).
+- Deleting something also deletes everything under it. Lag measures and WIGs can be archived (`보관`) instead.
+
+### Format
+
+```4dx
+후행 1, 블로그 월 방문자, 명, {2026-11-29: 1240, 2026-12-27: 1510}, , 검색 유입이 가장 큼
+가중목 1, 1, 개선, 2026-11-29, 2027-02-27, 2000, 1240
+가중목 2, 1, 증감, 2026-11-29, 2026-12-24, 10%, 증가
+가중목 3, 1, 유지, 2026-11-29, 2027-01-18, 1000, 연속 30 이상, 보관
+선행 1, 1, "{종료일}까지 {반복주기}마다 글을 {목표수치} 쓴다", 2026-11-29, 2027-02-27, 2, 건, 1w, 합계, {2026-12-29: 2}
+공약 1, 1, 1, 글감 10개 모으기
+```
+
+One line per item. The first number is its own id, the second (except on `후행`) the id of the item above it. Ids are counted separately for each kind.
+
+- Lag measure: `후행 id, name, unit, {date: value, ...}, 보관, memo`.
+- WIG: `가중목 id, lag measure id, type, start date, end date, target, condition, 보관, memo`. The condition is the start value for `개선`, `연속` (in a row) or `누적` (in total) with the days and `이상` / `이하` for `유지`, and `증가` / `감소` for `증감`.
+- Lead measure: `선행 id, WIG id, sentence, start date, end date, target, unit, cycle, method, {date: value, ...}, memo`. The cycle is a number with `d`, `w` or `m`, or empty for the whole period. The method for the records in a cycle is `합계` (sum), `평균` (average), `최대` (highest) or `최소` (lowest).
+- Commitment: `공약 id, lead measure id, 1 (done) or 0, text`.
+- Put text containing a comma or braces in double quotes. Line breaks in memos are written as `\n` and a backslash as `\\`.
+- The plugin writes a `#` line above each kind that lists its fields. Lines it can't read, or whose parent is missing, are kept as they are.
 
 ## journal
 

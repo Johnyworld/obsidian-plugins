@@ -1,0 +1,9 @@
+{
+  "id": "rotein-4dx",
+  "name": "4DX",
+  "version": "0.1.0",
+  "minAppVersion": "1.1.0",
+  "description": "```4dx 블록에서 후행지표·가중목·선행지표·책무공약을 관리하고, 기록으로 달성 여부를 보여줍니다.",
+  "author": "rotein",
+  "isDesktopOnly": false
+}

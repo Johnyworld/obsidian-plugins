@@ -48,6 +48,21 @@
   font-weight: var(--font-semibold);
   color: var(--text-normal);
 }
+.journal button.journal-title {
+  height: 24px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+  cursor: pointer;
+}
+.journal button.journal-title:is(:hover, [aria-expanded="true"]) {
+  background: var(--background-modifier-hover);
+}
+.is-mobile .journal button.journal-title {
+  height: 32px;
+}
 .journal.is-heatmap .journal-title {
   min-width: 64px;
 }

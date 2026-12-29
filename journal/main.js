@@ -491,7 +491,7 @@ const monthOf = (d) => d.getFullYear() * 12 + d.getMonth();
 const monthKey = (m) => `${Math.floor(m / 12)}-${pad((m % 12) + 1)}`;
 const monthNum = (key) => +key.slice(0, 4) * 12 + +key.slice(5, 7) - 1;
 
-// opts: { label, value(지금 월, 없으면 null), cursor?(처음 보여줄 월), min?, extra?: { text, month }, onPick }
+// opts: { label, value(지금 월, 없으면 null), cursor?(처음 보여줄 월), min?, extra?: { text, month }, owner?, onPick }
 function openMonthPicker(anchor, opts) {
   picker?.close();
   const doc = anchor.ownerDocument;
@@ -573,7 +573,7 @@ function openMonthPicker(anchor, opts) {
     e.stopPropagation();
   });
 
-  picker = { el, anchor, close };
+  picker = { el, anchor, owner: opts.owner, close };
   move(cursor);
   // 아래에 자리가 없으면 위에. 화면 밖으로 나가지 않게
   const a = anchor.getBoundingClientRect();
@@ -1046,7 +1046,29 @@ function render(plugin, el, source, ctx) {
       });
     };
     go("chevron-left", heat ? "이전" : "이전 달", -1);
-    nav.createSpan({ cls: "journal-title", text: heat ? range.label : `${y}년 ${m + 1}월` });
+    if (heat) nav.createSpan({ cls: "journal-title", text: range.label });
+    else {
+      // 누르면 월 선택기로 한 번에 이동
+      const title = nav.createEl("button", {
+        cls: "journal-title",
+        text: `${y}년 ${m + 1}월`,
+        attr: { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false" },
+      });
+      title.addEventListener("click", () => {
+        if (picker?.anchor === title) return picker.close(true);
+        closePopover();
+        openMonthPicker(title, {
+          label: "이동할 월",
+          value: y * 12 + m,
+          owner: root,
+          onPick: (month) => {
+            state.y = Math.floor(month / 12);
+            state.m = month % 12;
+            draw();
+          },
+        });
+      });
+    }
     go("chevron-right", heat ? "다음" : "다음 달", 1);
     const t = new Date();
     if (heat ? state.heatYear != null : y !== t.getFullYear() || m !== t.getMonth()) {

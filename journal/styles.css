@@ -1,6 +1,7 @@
 /* 색: 할 일 = 빈 동그라미, 한 일 = 초록, 메모 = 회색 */
 .journal,
-.journal-pop {
+.journal-pop,
+.journal-finder {
   --journal-todo: #3b82f6;
   --journal-done: #30a46c;
   --journal-memo: var(--text-faint);
@@ -675,7 +676,7 @@
   width: 44px;
 }
 
-/* ───────── 검색 칸 + 목록 창: 태그 선택기 */
+/* ───────── 검색 칸 + 목록 창: 태그 선택기, 내용 검색 */
 .journal-finder {
   position: fixed;
   z-index: var(--layer-popover);
@@ -733,6 +734,59 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 내용 검색 결과: 글은 두 줄까지, 아래에 날짜 */
+.journal-finder.is-search {
+  width: min(320px, calc(100vw - 16px));
+}
+.journal-finder.is-search .journal-finder-list {
+  max-height: 360px;
+}
+.journal-finder.is-search button.journal-finder-item {
+  align-items: flex-start;
+  height: auto;
+  padding: 5px 8px;
+  text-align: left;
+  white-space: normal;
+}
+.journal-finder-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 20px;
+  color: var(--text-faint);
+}
+.journal-finder-mark svg {
+  width: 12px;
+  height: 12px;
+}
+.journal-finder-body {
+  flex: 1;
+  min-width: 0;
+}
+.journal-finder-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-weight: var(--font-normal);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.journal-finder-text strong {
+  color: var(--text-accent);
+}
+.journal-finder-item:is(.is-done, .is-cancelled, .is-later, .is-up) .journal-finder-text {
+  color: var(--text-muted);
+}
+.journal-finder-date {
+  display: block;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  line-height: 16px;
+  color: var(--text-faint);
+}
 .journal-finder-check {
   display: inline-flex;
   color: var(--text-accent);
@@ -761,14 +815,14 @@
 .journal-finder button.journal-finder-clear:disabled {
   opacity: 0.4;
 }
-.is-mobile .journal-finder {
+.is-mobile .journal-finder:not(.is-search) {
   width: 280px;
 }
 .is-mobile .journal-finder input.journal-finder-search {
   height: 40px;
   font-size: 16px; /* iOS에서 입력할 때 화면이 확대되지 않게 */
 }
-.is-mobile .journal-finder button:is(.journal-finder-item, .journal-finder-clear) {
+.is-mobile .journal-finder:not(.is-search) button:is(.journal-finder-item, .journal-finder-clear) {
   height: 40px;
 }
 

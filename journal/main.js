@@ -362,6 +362,13 @@ class Store {
     };
     return new Map(await Promise.all(keys.map(count)));
   }
+  // 모든 문서의 항목 → [{ key, it }]
+  async all(folder, tags = []) {
+    const docs = await Promise.all(this.keys(folder).map(async (key) => [key, await this.load(folder, key)]));
+    return docs.flatMap(([key, items]) =>
+      items.filter((it) => it.text && !it.fixed && (!tags.length || hasTag(it, tags))).map((it) => ({ key, it }))
+    );
+  }
   // 모든 문서의 태그 → [{ name, n }] 많이 쓴 순. 옮긴 일은 옮겨 간 문서에서 세므로 0번으로 침
   async tags(folder) {
     const all = new Map();
@@ -472,13 +479,13 @@ let pop = null;
 function closePopover() {
   pop?.close();
 }
-const viewState = new Map(); // `${path}:${lineStart}` → { y, m, heatYear(null이면 최근), heatWeeks, tags(필터) }
+const viewState = new Map(); // `${path}:${lineStart}` → { y, m, heatYear(null이면 최근), heatWeeks, tags(필터), query(검색어) }
 let addKind = "task"; // 새로 적을 종류: 마지막에 고른 것을 기억
 
 // ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달 (goal-dashboard 의 월 선택기와 같게)
 // 월은 `연 * 12 + (월 - 1)` 숫자로 다룸
 // 블록 안에 두면 잘릴 수 있어 body 에 띄움. 한 번에 하나만 열림
-let picker = null; // 월·태그 선택기 { el, anchor, owner?, kind?, close }
+let picker = null; // 월·태그 선택기, 내용 검색 { el, anchor, owner?, kind?, close }
 const MONTH_COLS = 4;
 const monthOf = (d) => d.getFullYear() * 12 + d.getMonth();
 const monthKey = (m) => `${Math.floor(m / 12)}-${pad((m % 12) + 1)}`;
@@ -593,7 +600,7 @@ function searchTags(all, query) {
   return all.filter((t) => at(t) >= 0).sort((a, b) => (at(a) > 0) - (at(b) > 0));
 }
 
-// 검색 칸 + 목록 창
+// 검색 칸 + 목록 창 (태그 선택기와 내용 검색이 함께 씀)
 // opts: { kind, label, placeholder, query?, foot?, owner?, anchor(): 지금 버튼(다시 그려질 수 있음), draw(ui, 검색어, keep), onClose? }
 // draw 는 ui.row / ui.note 로 목록을 채움. keep: 보던 자리를 그대로 두고 다시 그릴 때
 function openFinder(opts) {
@@ -674,7 +681,7 @@ function openFinder(opts) {
     const a = opts.anchor()?.getBoundingClientRect();
     if (!a) return;
     const vh = Math.min(win.innerHeight, vv?.height ?? Infinity);
-    height ||= Math.max(el.offsetHeight, 150);
+    height ||= Math.max(el.offsetHeight, opts.minHeight ?? 150);
     const h = Math.min(height, vh - 16);
     const w = el.offsetWidth;
     above ??= a.bottom + 4 + h > vh - 8 && a.top > vh - a.bottom;
@@ -719,8 +726,8 @@ function openFinder(opts) {
   win.addEventListener("resize", place);
   vv?.addEventListener("resize", place);
   start.setAttribute("aria-expanded", "true");
-  // 모바일은 목록이 키보드에 가리지 않게 바로 띄우지 않음
-  if (!Platform.isMobile) {
+  // 모바일은 목록이 키보드에 가리지 않게 바로 띄우지 않음 (목록이 없는 내용 검색은 바로)
+  if (!Platform.isMobile || opts.focus) {
     input.focus({ preventScroll: true });
     input.select();
   }
@@ -784,6 +791,74 @@ function openTagPicker(opts) {
         else ui.note("태그에는 글자, 숫자, _, -, / 만 쓸 수 있어요. 숫자만으로는 만들 수 없어요.");
       }
       if (foot) foot.disabled = !value.length;
+    },
+  });
+}
+
+// ─────────────────────────────── 내용 검색
+const FOUND_LIMIT = 50;
+const wordsOf = (query) => query.toLowerCase().split(/\s+/).filter(Boolean);
+// all: [{ key, it }] → 적힌 낱말이 모두 들어 있는 항목, 최근 날짜부터. 월·연은 그 기간의 날들 뒤에
+function searchItems(all, query) {
+  const words = wordsOf(query);
+  if (!words.length) return [];
+  return all
+    .filter(({ it }) => {
+      const text = withTags(it.text, it.tags).toLowerCase();
+      return words.every((w) => text.includes(w));
+    })
+    .sort((a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : a.it.line - b.it.line));
+}
+// 찾은 낱말을 굵게. 앞이 길면 찾은 곳부터 보이게 줄임
+function renderFound(el, text, query) {
+  const words = wordsOf(query).sort((a, b) => b.length - a.length);
+  const re = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi");
+  const first = text.search(re);
+  if (first > 40) text = `…${text.slice(first - 15)}`;
+  let at = 0;
+  for (const m of text.matchAll(re)) {
+    el.appendText(text.slice(at, m.index));
+    el.createEl("strong", { text: m[0] });
+    at = m.index + m[0].length;
+  }
+  el.appendText(text.slice(at));
+}
+
+// opts: { all, query, tags, owner, anchor, onQuery(검색어), onPick(key, it) }
+function openSearch(opts) {
+  const thisYear = String(new Date().getFullYear());
+  openFinder({
+    kind: "search",
+    label: "내용 검색",
+    placeholder: opts.tags.length ? `${opts.tags.map((t) => `#${t}`).join(" ")} 안에서 검색` : "할 일, 메모 검색",
+    query: opts.query,
+    owner: opts.owner,
+    anchor: opts.anchor,
+    focus: true,
+    minHeight: 300,
+    draw: (ui, query) => {
+      opts.onQuery(query);
+      const found = searchItems(opts.all, query);
+      for (const { key, it } of found.slice(0, FOUND_LIMIT)) {
+        const b = ui.row(` is-${it.state ?? it.kind}`, () => {
+          picker?.close();
+          opts.onPick(key, it);
+        });
+        const mark = b.createSpan({ cls: "journal-finder-mark" });
+        const icon = { cancelled: "x", later: "arrow-right", up: "arrow-left" }[it.state];
+        if (icon) setIcon(mark, icon);
+        else mark.createSpan({ cls: `journal-dot is-${it.state ?? "memo"}` });
+        const body = b.createSpan({ cls: "journal-finder-body" });
+        const text = body.createSpan({ cls: "journal-finder-text" });
+        renderFound(text, it.text.replace(/^#{1,6}\s+/, ""), query);
+        for (const t of it.tags) {
+          renderFound(text.createSpan({ cls: "journal-tag" }), `#${t}`, query);
+        }
+        body.createSpan({ cls: "journal-finder-date", text: labelOf(key, !key.startsWith(thisYear)) });
+      }
+      if (!query) ui.note("찾을 내용을 적으세요.");
+      else if (!found.length) ui.note("찾은 항목이 없어요.");
+      else if (found.length > FOUND_LIMIT) ui.note(`${found.length - FOUND_LIMIT}개 더 있어요. 낱말을 더 적어 좁혀 보세요.`);
     },
   });
 }
@@ -864,7 +939,7 @@ function render(plugin, el, source, ctx) {
   const info = ctx.getSectionInfo(el);
   const sKey = `${ctx.sourcePath}:${info ? info.lineStart : "?"}`;
   const now = new Date();
-  const state = viewState.get(sKey) ?? { y: now.getFullYear(), m: now.getMonth(), heatYear: null, heatWeeks: HEAT_MAX_WEEKS, tags: [] };
+  const state = viewState.get(sKey) ?? { y: now.getFullYear(), m: now.getMonth(), heatYear: null, heatWeeks: HEAT_MAX_WEEKS, tags: [], query: "" };
   viewState.set(sKey, state);
 
   const root = el.createDiv({ cls: "journal" });
@@ -1003,6 +1078,11 @@ function render(plugin, el, source, ctx) {
         if (root.isConnected) show();
       });
     };
+    tool("search", "search", "내용 검색", false, async (anchor) => {
+      const all = await store.all(cfg.folder, state.tags);
+      const onQuery = (q) => (state.query = q);
+      return () => openSearch({ all, query: state.query, tags: state.tags, owner: root, anchor, onQuery, onPick: goTo });
+    });
     tool("tags", "filter", "태그 필터", !!state.tags.length, async (anchor) => {
       const all = await store.tags(cfg.folder);
       const onChange = (tags) => {
@@ -1030,6 +1110,22 @@ function render(plugin, el, source, ctx) {
         store.run(() => saveView(plugin, el, ctx, v));
       });
     }
+  }
+
+  // 찾은 항목이 있는 날로 가서 팝오버를 열고 그 항목을 골라 둠. 월·연 문서면 그 기간의 오늘 또는 첫날로
+  async function goTo(key, it) {
+    const day = key.length === 10 ? key : suggestTarget(key, "date");
+    state.y = +day.slice(0, 4);
+    state.m = +day.slice(5, 7) - 1;
+    if (cfg.view === "heatmap") {
+      const { from, to } = rangeNow();
+      if (day < dateKey(from) || day > dateKey(to)) state.heatYear = state.y;
+    }
+    await draw();
+    const cell = root.querySelector(`[data-k="${day}"]`);
+    if (!cell) return;
+    cell.scrollIntoView({ block: "nearest", inline: "nearest" });
+    openPopover(plugin, cfg.folder, root, day, cell.getBoundingClientRect(), state.tags, { key, line: it.line, raw: it.raw, mode: null });
   }
 
   // 보고 있는 기간의 합계 (점 모양 설명을 겸함)
@@ -1210,15 +1306,15 @@ function suggestTarget(key, mode) {
   return t.startsWith(key) ? t : m ? `${key}-01` : `${key}-01-01`;
 }
 
-// tags: 블록에서 고른 필터. 있으면 그중 하나라도 붙은 항목만 보여줌
-async function openPopover(plugin, folder, owner, dayKey, rect, tags) {
+// tags: 블록에서 고른 필터. 있으면 그중 하나라도 붙은 항목만 보여줌 / found: 처음부터 골라 둘 항목 (검색 결과)
+async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = null) {
   const { app, store } = plugin;
   const keys = [dayKey, dayKey.slice(0, 7), dayKey.slice(0, 4)];
   const el = createDiv({ cls: "journal-pop", attr: { role: "dialog", "aria-label": labelOf(dayKey, true) } });
   el.addEventListener("mousedown", (e) => e.stopPropagation());
   el.addEventListener("click", (e) => e.stopPropagation());
 
-  let sel = null; // 고른 항목 { key, line, raw, mode }
+  let sel = found; // 고른 항목 { key, line, raw, mode }
   let editor = null; // 수정 중인 입력칸 { commit }
   let regrip = null; // 키로 순서를 바꾼 뒤 포커스를 되돌릴 손잡이 { key, line, until }
   let closed = false;
@@ -1635,6 +1731,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect, tags) {
   if (closed) return;
   document.body.appendChild(el);
   place();
+  if (found) el.querySelector(".journal-item.is-selected")?.scrollIntoView({ block: "nearest" });
   resize.observe(el);
   document.addEventListener("mousedown", onDown, true);
   document.addEventListener("touchstart", onDown, true);
@@ -1710,6 +1807,6 @@ module.exports = class JournalPlugin extends Plugin {
 
 // 테스트용
 Object.assign(module.exports, {
-  splitTags, tagName, searchTags, setTags, matching, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
+  splitTags, tagName, searchTags, searchItems, setTags, matching, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
   siblingsOf, reorderItem, Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

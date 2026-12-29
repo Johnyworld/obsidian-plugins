@@ -272,6 +272,7 @@ Tags are the `#tag`s at the very end of an item. A `#tag` in the middle is plain
 
 - **Calendar:** each day shows a dot per item: blue ring to do, green done, gray memo. Cancelled and moved items aren't counted.
 - **Heatmap:** opens at `최근`, as many recent weeks as fit the block's width. `<` goes to this calendar year and earlier ones, `>` to next year and later ones. A year that doesn't fit scrolls sideways; you can drag it with the mouse. The more a day has (to-dos, done and memos together), the darker the blue. A day with none of these is gray: the more to-dos its month and year have, plus its own cancelled and moved ones, the darker. Both colors have five shades, relative to the busiest day shown: blue always gives that day the darkest shade, gray starts from the lightest when there are fewer than five.
+- **Search:** the magnifier button finds to-dos and memos in every note of the folder by their text, newest day first. Several words must all match. While a tag filter is on, only items with those tags are searched. Click a result to open its day with the item selected.
 - **Tag filter:** the button left of the view buttons. Pick one or more tags to count only items with at least one of them. The day popover then shows only those items, with the ones they are nested under or contain; `다른 항목 n개 보기` shows the rest. The filter isn't saved in the note and resets when Obsidian restarts.
 
 ### Day popover

@@ -567,6 +567,52 @@
   outline-offset: -1px;
 }
 
+/* 고른 항목의 하위 메모 */
+.journal-sub {
+  padding: 0 6px 6px calc(var(--journal-left) + 24px);
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--text-muted);
+}
+.journal-sub-list:not(.is-open) {
+  max-height: 85px; /* 다섯 줄 */
+  overflow: hidden;
+}
+.journal-sub-line {
+  display: flex;
+  gap: 5px;
+}
+.journal-sub-mark {
+  flex: none;
+  color: var(--text-faint);
+}
+.journal-sub-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.journal-sub-line:is(.is-cancelled, .is-later, .is-up) .journal-sub-text {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+:is(.journal-pop, .journal-feed) .journal-more {
+  height: auto;
+  margin-top: 2px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--text-accent);
+  cursor: pointer;
+}
+:is(.journal-pop, .journal-feed) .journal-more.is-hidden {
+  display: none;
+}
+.is-mobile :is(.journal-pop, .journal-feed) .journal-more {
+  padding: 8px 12px 8px 0;
+}
+
 /* 고른 항목에 할 수 있는 일 */
 .journal-actions {
   display: flex;

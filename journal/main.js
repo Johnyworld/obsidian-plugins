@@ -117,7 +117,7 @@ function parseDoc(text) {
   return items;
 }
 
-// 최상위 항목만 → [{ at(items 번호), it, subs(딸린 하위 줄) }]. 하위 줄은 개수와 목록에 넣지 않고, 있다는 표시만 함
+// 최상위 항목만 → [{ at(items 번호), it, subs(딸린 하위 줄) }]. 하위 줄은 개수와 목록에 넣지 않고, 있다는 표시만 하다가 항목을 고르면 보여줌
 function topsOf(items) {
   const tops = [];
   let prev = null; // 바로 앞 줄이 하위인지
@@ -1632,7 +1632,7 @@ function createBoard(plugin, folder, body, opts) {
         rest.toggleClass("is-hidden", !hidden || !opts.rest);
         rest.setText(`다른 항목 ${hidden}개 보기`);
         const wraps = []; // items 번호 → 그린 줄 (하위 줄과 숨긴 항목은 없음)
-        for (const t of shown) wraps[t.at] = drawItem(list, key, t.it, t.subs.length);
+        for (const t of shown) wraps[t.at] = drawItem(list, key, t.it, t.subs);
         items.forEach((it, i) => {
           if (!all || !wraps[i] || !it.marker) return; // 목록 항목만 옮김. 숨긴 항목이 있을 수 있으면 옮기지 않음
           const units = siblingsOf(items, i)
@@ -1769,7 +1769,7 @@ function createBoard(plugin, folder, body, opts) {
     for (const t of it.tags) {
       text.createSpan({ cls: "journal-tag", text: `#${t}` });
     }
-    if (subs) setIcon(text.createSpan({ cls: "journal-subs", attr: { role: "img", "aria-label": `하위 메모 ${subs}개 (문서에서 보기)` } }), "list-tree");
+    if (subs.length) setIcon(text.createSpan({ cls: "journal-subs", attr: { role: "img", "aria-label": `하위 메모 ${subs.length}개` } }), "list-tree");
     const actions = actionsFor(key, it);
     if (!actions.length) return text.addClass("is-fixed");
     text.setAttrs({ role: "button", tabindex: "0", "aria-expanded": String(on) });
@@ -1784,13 +1784,14 @@ function createBoard(plugin, folder, body, opts) {
     });
     if (!on) return;
 
+    if (subs.length) drawSubs(wrap, key, subs);
     const box = wrap.createDiv({ cls: "journal-actions" });
     if (sel.mode && sel.mode !== "delete") return drawPicker(box, key, it, sel.mode);
     for (const a of actions) {
       const sure = a.mode === "delete" && sel.mode === "delete";
       const b = box.createEl("button", { cls: "journal-action" });
       setIcon(b.createSpan({ cls: "journal-action-icon" }), a.icon);
-      b.createSpan({ text: sure ? (subs ? `한 번 더 누르면 하위 메모 ${subs}개까지 삭제` : "한 번 더 누르면 삭제") : a.label });
+      b.createSpan({ text: sure ? (subs.length ? `한 번 더 누르면 하위 메모 ${subs.length}개까지 삭제` : "한 번 더 누르면 삭제") : a.label });
       b.toggleClass("is-danger", sure);
       if (a.mode === "month" || a.mode === "tag") b.setAttrs({ "aria-haspopup": "dialog", "aria-expanded": "false" });
       b.addEventListener("click", () => {
@@ -1809,6 +1810,36 @@ function createBoard(plugin, folder, body, opts) {
         }
       });
     }
+  }
+
+  // 고른 항목의 하위 줄 (읽기만). 다섯 줄이 넘으면 접어 두고 '더보기'. 줄 수는 styles.css .journal-sub-list
+  function drawSubs(wrap, key, subs) {
+    const box = wrap.createDiv({ cls: "journal-sub" });
+    const list = box.createDiv({ cls: "journal-sub-list" });
+    const base = Math.min(...subs.map((s) => s.indent));
+    for (const s of subs) {
+      const line = list.createDiv({ cls: `journal-sub-line is-${s.state ?? s.kind}` });
+      line.style.paddingLeft = `${Math.min(4, Math.ceil((s.indent - base) / 4)) * 10}px`;
+      const mark = { memo: /\d/.test(s.marker) ? s.marker : "•", todo: "☐", done: "☑", cancelled: "×", later: "→", up: "←" }[s.state ?? s.kind];
+      if (mark) line.createSpan({ cls: "journal-sub-mark", text: mark });
+      const text = line.createSpan({ cls: "journal-sub-text" });
+      if (s.fixed) text.setText(s.text);
+      else renderInline(app, text, withTags(s.text, s.tags), store.path(folder, key));
+    }
+    const more = box.createEl("button", { cls: "journal-more", attr: { type: "button" } });
+    const at = sel; // 다시 그려도 펼친 채로 두게 고른 항목에 적어 둠
+    const show = () => {
+      list.toggleClass("is-open", !!at.more);
+      more.setText(at.more ? "접기" : "더보기");
+      more.setAttribute("aria-expanded", String(!!at.more));
+      more.toggleClass("is-hidden", !at.more && list.scrollHeight <= list.clientHeight + 1);
+    };
+    more.addEventListener("click", () => {
+      at.more = !at.more;
+      show();
+    });
+    show();
+    new ResizeObserver(show).observe(box); // 화면에 붙기 전에 그렸거나 폭이 바뀌었을 때
   }
 
   // 월은 버튼 아래에 월 선택기를 띄우고, 고르면 바로 옮김

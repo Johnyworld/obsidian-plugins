@@ -5,8 +5,6 @@ const { Plugin, MarkdownRenderChild, Menu, Modal, Notice, TFile, setIcon } = req
 
 // ─────────────────────────────── 상수·숫자·날짜
 const SAVE_SOON_MS = 600; // 입력칸에서 나오고 저장하기까지
-const TAP_MOVE = 20; // 손가락이 이보다(px) 움직이면 탭이 아님
-const TAP_AGAIN_MS = 700; // 탭하고 이 시간 안에는 연타 중으로 봄
 const REDRAW_MS = 1500; // 저장 뒤 이 시간 안에 다시 그려지면 저장 때문으로 봄
 const MAX_CHIPS = 20; // 카드에 보여줄 주기 수
 const RECENT = 5; // 후행지표 카드의 그래프에 그릴 기록 수
@@ -27,10 +25,14 @@ const STATUS = {
   failed: { label: "실패", icon: "x-circle" },
 };
 
+// ▼ shared/dates.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 날짜는 "2026-12-01" 글자로 다룸. 글자 순서가 곧 날짜 순서
 const pad = (n) => String(n).padStart(2, "0");
-const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`; // m: 0-based
+const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
 const todayKey = () => dateKey(new Date());
-// 날짜는 "YYYY-MM-DD" 글자로 다룸. 글자 순서가 곧 날짜 순서
+// ▲ shared/dates.js
+
 function parseDate(text) {
   const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(text ?? "").trim());
   if (!m || +m[1] < 1000) return null;
@@ -53,10 +55,6 @@ const addMonths = (key, n) => {
 const daysBetween = (from, to) => Math.max(0, dayNumber(to) - dayNumber(from) + 1); // 양 끝 포함
 const minKey = (a, b) => (a < b ? a : b);
 
-function parseNumber(text) {
-  const t = String(text ?? "").trim().replace(/,/g, "");
-  return /^-?\d+(\.\d+)?$/.test(t) ? +t : null;
-}
 const round4 = (n) => +n.toFixed(4);
 const fmt = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 4 });
 const shortDate = (key) => `${+key.slice(5, 7)}/${+key.slice(8)}`;
@@ -205,7 +203,14 @@ const HEADERS = {
 };
 const LINE_RE = /^(후행|가중목|선행|공약)\s+(\d+)\s*,(.*)$/;
 
-// 쉼표로 나눔. "따옴표" 와 {중괄호} 안의 쉼표는 나누지 않음. 짝이 안 맞으면 null (goal-dashboard 와 같음)
+// ▼ shared/fields.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 블록 한 줄의 칸을 읽고 씀
+function parseNumber(text) {
+  const t = String(text ?? "").trim().replace(/,/g, "");
+  return /^-?\d+(\.\d+)?$/.test(t) ? +t : null;
+}
+
+// 쉼표로 나눔. "따옴표" 와 {중괄호} 안의 쉼표는 나누지 않음. 짝이 안 맞으면 null
 function splitFields(line) {
   const out = [];
   let cur = "", quoted = false, brace = false, atStart = true;
@@ -227,9 +232,12 @@ function splitFields(line) {
     }
     cur += ch;
     if (ch === '"' && atStart) quoted = true;
-    else if (ch === "{" && atStart) brace = true;
-    else if (ch === "}") brace = false;
-    if (/\S/.test(ch)) atStart = false;
+    else if (ch === "{" && atStart && !brace) {
+      brace = true;
+      continue;
+    } else if (ch === "}") brace = false;
+    if (ch === ",") atStart = true;
+    else if (/\S/.test(ch)) atStart = false;
   }
   if (quoted || brace) return null;
   out.push(cur.trim());
@@ -238,10 +246,14 @@ function splitFields(line) {
 const unquote = (v) => (/^"[\s\S]*"$/.test(v) && v.length > 1 ? v.slice(1, -1).replace(/""/g, '"') : v);
 const quote = (v) => (/[,"{}]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const cleanName = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
-// 메모: 줄마다 앞뒤 공백과 빈 줄은 버리고, 한 줄에 적히게 줄바꿈은 \n, 역슬래시는 \\ 로 씀
+// 메모: 줄마다 앞뒤 공백과 빈 줄은 버리고 이어진 공백은 하나로 줄이고, 한 줄에 적히게 줄바꿈은 \n, 역슬래시는 \\ 로 씀
 const cleanMemo = (v) => String(v ?? "").split(/\r?\n/).map(cleanName).filter(Boolean).join("\n");
-const writeMemo = (v) => quote(v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n"));
-const readMemo = (v) => cleanMemo(unquote(v).replace(/\\([n\\])/g, (_, c) => (c === "n" ? "\n" : c)));
+const escapeMemo = (v) => v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+const unescapeMemo = (v) => v.replace(/\\([n\\])/g, (_, c) => (c === "n" ? "\n" : c));
+// ▲ shared/fields.js
+
+const writeMemo = (v) => quote(escapeMemo(v));
+const readMemo = (v) => cleanMemo(unescapeMemo(unquote(v)));
 
 function readRecords(text) {
   if (!text) return [];
@@ -369,8 +381,9 @@ function serialize(data) {
   return [...out, ...data.extra].join("\n");
 }
 
-// 노트 안의 4dx 블록 위치들: { start: 여는 줄, end: 닫는 줄 }
-function findBlocks(lines) {
+// ▼ shared/note-block.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 노트 안의 lang 블록 위치들: { start: 여는 줄, end: 닫는 줄 }
+function findBlocks(lines, lang) {
   const out = [];
   let open = null;
   lines.forEach((line, i) => {
@@ -382,23 +395,37 @@ function findBlocks(lines) {
       return;
     }
     const o = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(line);
-    if (o) open = { fence: o[1], start: i, mine: o[2].toLowerCase() === "4dx" };
+    if (o) open = { fence: o[1], start: i, mine: o[2].toLowerCase() === lang };
   });
   return out;
 }
 
+// lineStart 줄에서 여는 블록의 내용을 edit(내용) 이 돌려준 글로 바꾼 노트. 줄이 밀렸어도 블록이 하나뿐이면 그것으로 봄
+// 블록을 못 찾거나 edit 이 null 을 돌려주면 null
+function editBlock(text, lang, lineStart, edit) {
+  const lines = text.split("\n");
+  const blocks = findBlocks(lines, lang);
+  const b = blocks.find((x) => x.start === lineStart) ?? (blocks.length === 1 ? blocks[0] : null);
+  if (!b) return null;
+  const body = edit(lines.slice(b.start + 1, b.end).join("\n"));
+  if (body == null) return null;
+  lines.splice(b.start + 1, b.end - b.start - 1, ...(body ? body.split("\n") : []));
+  return lines.join("\n");
+}
+// ▲ shared/note-block.js
+
 // 노트의 지금 내용에 change(data) 를 적용 → { text, data }. 블록을 못 찾거나 change 가 false 면 null
 // 화면이 아니라 파일의 최신 내용을 고치므로, 그사이 동기화된 기록을 덮어쓰지 않음
 function applyToText(text, lineStart, change) {
-  const lines = text.split("\n");
-  const blocks = findBlocks(lines);
-  const b = blocks.find((x) => x.start === lineStart) ?? (blocks.length === 1 ? blocks[0] : null);
-  if (!b) return null;
-  const data = parseSource(lines.slice(b.start + 1, b.end).join("\n"));
-  if (change(data) === false) return null;
-  const body = serialize(data);
-  lines.splice(b.start + 1, b.end - b.start - 1, ...(body ? body.split("\n") : []));
-  return { text: lines.join("\n"), data: parseSource(body) };
+  let saved = null;
+  const next = editBlock(text, "4dx", lineStart, (source) => {
+    const data = parseSource(source);
+    if (change(data) === false) return null;
+    const body = serialize(data);
+    saved = parseSource(body);
+    return body;
+  });
+  return next == null ? null : { text: next, data: saved };
 }
 
 // ─────────────────────────────── 고치기 (applyToText 의 change)
@@ -546,25 +573,34 @@ function drawChart(box, records, targets, unit, { small, onPick } = {}) {
 //   focus·caret: 포커스가 있는 칸과 커서 자리
 const viewState = new Map();
 
-// 아래 셋은 goal-dashboard 와 같음
+// ▼ shared/taps.js (여기 말고 원본을 고친 뒤 ./sync.sh)
 // iOS: 버튼을 연타하면 블록 바깥에 커서가 생기면서 노트 편집기에 포커스가 가고 키보드가 올라옴
 // 탭의 기본 동작을 막고 click 만 직접 보냄. 입력칸은 포커스를 받아야 하므로 그대로 둠
-let lastTap = -Infinity;
+const TAP_MOVE = 20; // 손가락이 이보다(px) 움직이면 탭이 아님
+const TAP_AGAIN_MS = 700; // 탭하고 이 시간 안에는 연타 중으로 봄
+let lastTap = -Infinity; // 블록 안을 마지막으로 탭한 시각. 저장으로 블록이 새로 그려져도 이어지게 전역에 둠
 const FIELD = "select, textarea, input:not([type='checkbox'])";
 
+// state.touching: 손가락이 닿아 있는지. 누르고 있는 버튼에는 is-pressed 가 붙음
 function ownTaps(root, state) {
-  const starts = new Map();
+  const starts = new Map(); // 손가락 id → 누른 자리와 버튼
   const release = (t) => {
     const start = starts.get(t.identifier);
     starts.delete(t.identifier);
     state.touching = starts.size > 0;
+    start?.button?.removeClass("is-pressed");
     return start;
   };
   root.addEventListener(
     "touchstart",
     (e) => {
-      for (const t of e.changedTouches) starts.set(t.identifier, { x: t.clientX, y: t.clientY });
+      for (const t of e.changedTouches) {
+        const button = t.target.closest("button");
+        button?.addClass("is-pressed");
+        starts.set(t.identifier, { x: t.clientX, y: t.clientY, button });
+      }
       state.touching = true;
+      // 연타 중이면 누르는 순간부터 막음. 첫 탭은 스크롤일 수 있으므로 막지 않음
       if (e.cancelable && !e.target.closest(FIELD) && performance.now() - lastTap < TAP_AGAIN_MS) e.preventDefault();
     },
     { passive: false }
@@ -575,29 +611,34 @@ function ownTaps(root, state) {
       const start = release(t);
       if (!start || !e.cancelable) continue; // 스크롤이 시작됐으면 취소할 수 없음
       if (t.target.closest(FIELD)) {
-        lastTap = -Infinity;
+        lastTap = -Infinity; // 입력칸은 키보드가 올라와야 함
         continue;
       }
       e.preventDefault();
       lastTap = performance.now();
       if (Math.hypot(t.clientX - start.x, t.clientY - start.y) > TAP_MOVE) continue;
+      // 기본 동작이 없으니 입력 중이던 칸에서도 직접 나옴
       const active = root.ownerDocument.activeElement;
       if (active !== root && root.contains(active) && active.matches(FIELD)) active.blur();
       t.target.closest("button, input, label")?.click();
     }
   });
 }
-function guardEditorFocus(plugin) {
-  plugin.registerDomEvent(document, "touchstart", (e) => !e.target.closest?.(".fdx") && (lastTap = -Infinity), { capture: true, passive: true });
+
+// rootSelector: 블록의 바깥 요소 (".goal-dash" 등)
+// 그래도 연타 중에 블록을 담은 편집기가 포커스를 받으면 바로 되돌림. 블록 바깥을 직접 탭한 것은 그대로 둠
+function guardEditorFocus(plugin, rootSelector) {
+  plugin.registerDomEvent(document, "touchstart", (e) => !e.target.closest?.(rootSelector) && (lastTap = -Infinity), { capture: true, passive: true });
   plugin.registerDomEvent(
     document,
     "focusin",
     (e) => {
-      if (performance.now() - lastTap < TAP_AGAIN_MS && e.target.isContentEditable && e.target.querySelector(".fdx")) e.target.blur();
+      if (performance.now() - lastTap < TAP_AGAIN_MS && e.target.isContentEditable && e.target.querySelector(rootSelector)) e.target.blur();
     },
     true
   );
 }
+// ▲ shared/taps.js
 
 function render(plugin, el, source, ctx) {
   let data = parseSource(source);
@@ -1455,6 +1496,8 @@ class RecordsModal extends FormModal {
   }
 }
 
+// ▼ shared/confirm-modal.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// opts: { title, text, ok(버튼 글자), onOk }. obsidian 의 Modal 을 씀
 class ConfirmModal extends Modal {
   constructor(app, opts) {
     super(app);
@@ -1477,11 +1520,12 @@ class ConfirmModal extends Modal {
     this.contentEl.empty();
   }
 }
+// ▲ shared/confirm-modal.js
 
 module.exports = class FourDxPlugin extends Plugin {
   onload() {
     this.views = new Set(); // 화면에 떠 있는 블록들
-    guardEditorFocus(this);
+    guardEditorFocus(this, ".fdx");
     this.registerMarkdownCodeBlockProcessor("4dx", (source, el, ctx) => render(this, el, source, ctx));
     let today = todayKey();
     this.registerInterval(

@@ -641,7 +641,7 @@ const shiftMonth = (key, by) => {
   return dateKey(new Date(y, m - 1 + by, Math.min(d, new Date(y, m + by, 0).getDate())));
 };
 
-// opts: { label, value(지금 날짜 "2026-12-01", 없으면 null), cursor?(처음 보여줄 날짜), weekStart, owner?, app?, onPick }
+// opts: { label, value(지금 날짜 "2026-12-01", 없으면 null), cursor?(처음 보여줄 날짜), weekStart, owner?, app?, clear?(지우기 버튼의 글. 누르면 onPick("")), onPick }
 function openDatePicker(anchor, opts) {
   const today = todayKey();
   let cursor = opts.cursor ?? opts.value; // 방향키로 움직이는 자리
@@ -702,6 +702,7 @@ function openDatePicker(anchor, opts) {
     draw(focus);
   }
 
+  if (opts.clear && opts.value) foot.createEl("button", { text: opts.clear, attr: { type: "button" } }).addEventListener("click", () => pick(""));
   if (opts.value !== today) foot.createEl("button", { text: "오늘", attr: { type: "button" } }).addEventListener("click", () => pick(today));
   move(cursor);
   place();

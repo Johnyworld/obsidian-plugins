@@ -289,6 +289,36 @@ Click a day to see that day, its month and its year, in that order.
 - **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Undoing a moved item only restores the original line; the copy in the target note stays.
 - **Adding:** type at the bottom of a section and press `Enter`; `Shift+Enter` adds several lines. The icon on its left switches between to-do and memo. Text you haven't saved yet is saved when the popover closes; `Esc` discards it.
 
+## Shared code
+
+Obsidian loads a single `main.js` per plugin, so code used by several plugins is copied into each of them. The originals are in `shared/`:
+
+| File | What it is |
+| --- | --- |
+| `dates.js` | Date keys such as `2026-12-01` |
+| `month-picker.js`, `month-picker.css` | Month picker, and the popup both pickers use. Needs `dates.js` |
+| `date-picker.js`, `date-picker.css` | Date picker. Needs `dates.js` and the month picker |
+| `note-block.js` | Finds a code block in a note and replaces its contents |
+| `fields.js` | Reads and writes the comma-separated fields of a line |
+| `taps.js` | Keeps rapid taps on iOS from focusing the note editor |
+| `drag-scroll.js` | Scrolls sideways by dragging with the mouse |
+| `confirm-modal.js` | Confirmation dialog |
+
+Edit the original, then copy it into the plugins:
+
+```bash
+./sync.sh
+```
+
+`./sync.sh --check` only reports copies that differ from the original. The first `./sync.sh` also turns on a git hook (`.githooks/pre-commit`) that stops a commit when the staged copies differ. To use a file in another plugin, add these two lines to its `main.js` (`/* ... */` in `styles.css`) and run `./sync.sh`:
+
+```js
+// ▼ shared/dates.js
+// ▲ shared/dates.js
+```
+
+Don't edit between the two lines in a plugin: the next `./sync.sh` replaces it.
+
 ## Notes
 
 - The inline-icon icons come from [Lucide](https://lucide.dev) (ISC License).

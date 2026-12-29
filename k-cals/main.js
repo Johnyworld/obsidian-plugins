@@ -13,12 +13,14 @@ const GHOST_MAX = 8; // 숫자 입력칸에 넣을 수 있는 글자 수
 const GOAL_SAVE_MS = 250; // 목표 칸을 벗어나고 저장하기까지. 바로 다시 그리면 그때 누르던 버튼의 클릭이 사라짐
 
 // ─────────────────────────────── 날짜·숫자 유틸
+// ▼ shared/dates.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 날짜는 "2026-12-01" 글자로 다룸. 글자 순서가 곧 날짜 순서
 const pad = (n) => String(n).padStart(2, "0");
 const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`; // m: 0-based
-const todayKey = () => {
-  const t = new Date();
-  return keyOf(t.getFullYear(), t.getMonth(), t.getDate());
-};
+const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
+const todayKey = () => dateKey(new Date());
+// ▲ shared/dates.js
+
 function validDate(y, m, d) {
   const dt = new Date(y, m, d);
   return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
@@ -236,8 +238,9 @@ function serialize(data) {
   return out.join("\n");
 }
 
-// 노트 안의 k-cals 블록 위치들: { start: 여는 줄, end: 닫는 줄 }
-function findBlocks(lines) {
+// ▼ shared/note-block.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 노트 안의 lang 블록 위치들: { start: 여는 줄, end: 닫는 줄 }
+function findBlocks(lines, lang) {
   const out = [];
   let open = null;
   lines.forEach((line, i) => {
@@ -249,23 +252,32 @@ function findBlocks(lines) {
       return;
     }
     const o = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(line);
-    if (o) open = { fence: o[1], start: i, mine: o[2].toLowerCase() === "k-cals" };
+    if (o) open = { fence: o[1], start: i, mine: o[2].toLowerCase() === lang };
   });
   return out;
 }
 
+// lineStart 줄에서 여는 블록의 내용을 edit(내용) 이 돌려준 글로 바꾼 노트. 줄이 밀렸어도 블록이 하나뿐이면 그것으로 봄
+// 블록을 못 찾거나 edit 이 null 을 돌려주면 null
+function editBlock(text, lang, lineStart, edit) {
+  const lines = text.split("\n");
+  const blocks = findBlocks(lines, lang);
+  const b = blocks.find((x) => x.start === lineStart) ?? (blocks.length === 1 ? blocks[0] : null);
+  if (!b) return null;
+  const body = edit(lines.slice(b.start + 1, b.end).join("\n"));
+  if (body == null) return null;
+  lines.splice(b.start + 1, b.end - b.start - 1, ...(body ? body.split("\n") : []));
+  return lines.join("\n");
+}
+// ▲ shared/note-block.js
+
 // 노트의 지금 내용에 change(data) 를 적용한 새 글. 블록을 못 찾거나 change 가 false 면 null
 // 화면이 아니라 파일의 최신 내용을 고치므로, 그사이 동기화된 기록을 덮어쓰지 않음
 function applyToText(text, lineStart, change) {
-  const lines = text.split("\n");
-  const blocks = findBlocks(lines);
-  const b = blocks.find((x) => x.start === lineStart) ?? (blocks.length === 1 ? blocks[0] : null);
-  if (!b) return null;
-  const data = parseSource(lines.slice(b.start + 1, b.end).join("\n"));
-  if (change(data) === false) return null;
-  const body = serialize(data);
-  lines.splice(b.start + 1, b.end - b.start - 1, ...(body ? body.split("\n") : []));
-  return lines.join("\n");
+  return editBlock(text, "k-cals", lineStart, (source) => {
+    const data = parseSource(source);
+    return change(data) === false ? null : serialize(data);
+  });
 }
 
 const addEntry = (key, entry) => (data) => {
@@ -489,8 +501,6 @@ function recentFoods(data, foods) {
 const perText = (f) => `${f.base}${f.unit} ${amountsText(f)}`;
 
 // ─────────────────────────────── 기간 (한 열 = 한 주, 한 줄 = 요일)
-const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
-
 // '최근' 보기: 블록 안쪽 폭에 들어가는 주 수. 크기는 styles.css 의 .k-cals-dows, .k-cals-week 와 같게
 const DOWS_W = 24;
 const WEEK_GAP = 3;
@@ -517,6 +527,7 @@ function periodOf(year, weekStart, count, now = new Date()) {
   return { label: year == null ? "최근" : `${year}년`, weeks, fromKey: dateKey(from), toKey: dateKey(to) };
 }
 
+// ▼ shared/drag-scroll.js (여기 말고 원본을 고친 뒤 ./sync.sh)
 // 마우스로 끌어서 가로 스크롤 (5px 넘게 움직여야 끌기로 봄 → 그보다 짧으면 평소 클릭)
 // 터치는 브라우저 기본 스크롤을 그대로 씀
 const DRAG_SCROLL_PX = 5;
@@ -542,7 +553,7 @@ function dragToScroll(scroll) {
       document.removeEventListener("pointercancel", onUp, true);
       if (!panning) return;
       scroll.removeClass("is-panning");
-      // 끌고 놓을 때 생기는 클릭이 날짜 열기로 처리되지 않게 한 번 막음
+      // 끌고 놓을 때 생기는 클릭이 팝오버 열기로 처리되지 않게 한 번 막음
       const block = (ev) => {
         ev.stopPropagation();
         ev.preventDefault();
@@ -555,6 +566,7 @@ function dragToScroll(scroll) {
     document.addEventListener("pointercancel", onUp, true);
   });
 }
+// ▲ shared/drag-scroll.js
 
 // ─────────────────────────────── 숫자 입력칸
 // 글자처럼 보이다가 마우스를 올리거나 입력할 때만 배경이 생기는 칸. 폭은 글자 수에 맞춰 바뀜

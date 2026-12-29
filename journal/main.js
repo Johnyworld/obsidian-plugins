@@ -22,19 +22,13 @@ const HEAT_MIN_WEEKS = 8;
 const STALE = "그 사이 문서가 바뀌어 고치지 못했어요. 다시 시도해 주세요.";
 
 // ─────────────────────────────── 문서 이름(키): "2026" | "2026-12" | "2026-12-01"
+// ▼ shared/dates.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 날짜는 "2026-12-01" 글자로 다룸. 글자 순서가 곧 날짜 순서
 const pad = (n) => String(n).padStart(2, "0");
 const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`; // m: 0-based
 const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
 const todayKey = () => dateKey(new Date());
-const shiftDay = (key, by) => {
-  const [y, m, d] = key.split("-").map(Number);
-  return dateKey(new Date(y, m - 1, d + by));
-};
-// 같은 날짜로 by 달 옮김. 그 달에 없는 날(31일 등)이면 마지막 날로
-const shiftMonth = (key, by) => {
-  const [y, m, d] = key.split("-").map(Number);
-  return dateKey(new Date(y, m - 1 + by, Math.min(d, new Date(y, m + by, 0).getDate())));
-};
+// ▲ shared/dates.js
 const rankOf = (key) => ({ 10: 0, 7: 1, 4: 2 })[key.length]; // 일 0 < 월 1 < 연 2
 function validKey(key) {
   const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(key);
@@ -497,25 +491,28 @@ function closePopover() {
 const viewState = new Map(); // `${path}:${lineStart}` → { y, m, heatYear(null이면 최근), heatWeeks, tags(필터), query(검색어), day(데이뷰에서 보는 날짜, 없으면 오늘), feedAt(리스트에서 보던 자리) }
 let addKind = "task"; // 새로 적을 종류: 마지막에 고른 것을 기억
 
-// ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달 (goal-dashboard 의 월 선택기와 같게)
+// ▼ shared/month-picker.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// dates.js 와 obsidian 의 setIcon 을 씀. 모양은 month-picker.css
+// ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달
 // 창은 날짜 선택기와 함께 씀. 월은 `연 * 12 + (월 - 1)` 숫자로 다룸
-// 블록 안에 두면 잘릴 수 있어 body 에 띄움. 한 번에 하나만 열림
-let picker = null; // 월·태그 선택기, 내용 검색 { el, anchor, owner?, kind?, close }
+// 블록 안에 두면 잘릴 수 있어 body 에 띄움. 다이얼로그 안이면 다이얼로그에 (밖에 두면 뒤에 가려지고 포커스를 빼앗김). 한 번에 하나만 열림
+let picker = null; // 열린 창 { el, anchor, owner?, close }
 const MONTH_COLS = 4;
 const monthOf = (d) => d.getFullYear() * 12 + d.getMonth();
 const monthKey = (m) => `${Math.floor(m / 12)}-${pad((m % 12) + 1)}`;
-const monthNum = (key) => +key.slice(0, 4) * 12 + +key.slice(5, 7) - 1;
+const monthTitle = (m) => `${Math.floor(m / 12)}년 ${(m % 12) + 1}월`;
 
 // 월·날짜 선택기가 함께 쓰는 창: 머리(이전, 제목, 다음) + 칸 + 아래 버튼
-// o: { label, owner?, cls?, onMove(칸 수), keys: { 키 이름: 칸 수 } }. 칸 밖(머리·아래)에서는 PageUp·PageDown 만 받음
+// o: { label, owner?, app?, cls?, onMove(칸 수), keys: { 키 이름: 칸 수 } }. 칸 밖(머리·아래)에서는 PageUp·PageDown 만 받음
 function openGridPicker(anchor, o) {
   picker?.close();
   const doc = anchor.ownerDocument;
   const win = doc.defaultView;
-  const el = doc.body.createDiv({ cls: `journal-months ${o.cls ?? ""}`, attr: { role: "dialog", "aria-label": `${o.label} 선택` } });
+  const el = (anchor.closest(".modal-container") ?? doc.body).createDiv({ cls: `rotein-picker ${o.cls ?? ""}`, attr: { role: "dialog", "aria-label": `${o.label} 선택` } });
   const close = (refocus) => {
     if (picker?.el !== el) return;
     picker = null;
+    if (scope) o.app.keymap.popScope(scope);
     el.remove();
     doc.removeEventListener("pointerdown", onOutside, true);
     win.removeEventListener("scroll", onScroll, true);
@@ -527,9 +524,9 @@ function openGridPicker(anchor, o) {
   const onScroll = (e) => !el.contains(e.target) && close();
   const onResize = () => close();
 
-  const head = el.createDiv({ cls: "journal-months-head" });
-  const grid = el.createDiv({ cls: "journal-months-grid" });
-  const foot = el.createDiv({ cls: "journal-months-foot" });
+  const head = el.createDiv({ cls: "rotein-picker-head" });
+  const grid = el.createDiv({ cls: "rotein-picker-grid" });
+  const foot = el.createDiv({ cls: "rotein-picker-foot" });
   const nav = (icon, label, fn) => {
     const b = head.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": label } });
     setIcon(b, icon);
@@ -552,6 +549,14 @@ function openGridPicker(anchor, o) {
     e.stopPropagation();
   });
 
+  // app: 다이얼로그 안에서 열 때 넘김. 옵시디언이 Esc 를 먼저 받아 다이얼로그까지 닫으므로, 열려 있는 동안 이 창이 받음
+  const scope = o.app && new (require("obsidian").Scope)();
+  scope?.register([], "Escape", () => {
+    close(true);
+    return false;
+  });
+  if (scope) o.app.keymap.pushScope(scope);
+
   picker = { el, anchor, owner: o.owner, close };
   // 칸을 다 그린 뒤에. 아래에 자리가 없으면 위에. 화면 밖으로 나가지 않게
   const place = () => {
@@ -568,7 +573,7 @@ function openGridPicker(anchor, o) {
   return { head, grid, foot, nav, close, place };
 }
 
-// opts: { label, value(지금 월, 없으면 null), cursor?(처음 보여줄 월), min?, extra?: { text, month }, owner?, onPick }
+// opts: { label, value(지금 월, 없으면 null), cursor?(처음 보여줄 월), min?, range?: [시작, 끝] (옅게 칠할 기간), extra?: { text, month }, owner?, app?, onPick }
 function openMonthPicker(anchor, opts) {
   const min = opts.min ?? 1000 * 12;
   const max = 9999 * 12 + 11;
@@ -578,6 +583,7 @@ function openMonthPicker(anchor, opts) {
   const { head, grid, foot, nav, close, place } = openGridPicker(anchor, {
     label: opts.label,
     owner: opts.owner,
+    app: opts.app,
     keys: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -MONTH_COLS, ArrowDown: MONTH_COLS, PageUp: -12, PageDown: 12 },
     onMove: (by) => move(cursor + by, true),
   });
@@ -586,7 +592,7 @@ function openMonthPicker(anchor, opts) {
     opts.onPick(month);
   };
   const prev = nav("chevron-left", "이전 해", () => move(cursor - 12));
-  const title = head.createSpan({ cls: "journal-months-year", attr: { "aria-live": "polite" } });
+  const title = head.createSpan({ cls: "rotein-picker-year", attr: { "aria-live": "polite" } });
   const next = nav("chevron-right", "다음 해", () => move(cursor + 12));
 
   function draw(focus) {
@@ -596,9 +602,10 @@ function openMonthPicker(anchor, opts) {
     next.disabled = year >= Math.floor(max / 12);
     grid.empty();
     for (let m = year * 12; m < year * 12 + 12; m++) {
-      const b = grid.createEl("button", { text: `${(m % 12) + 1}월`, attr: { type: "button", "aria-label": labelOf(monthKey(m), true), "aria-pressed": String(m === opts.value), tabindex: m === cursor ? "0" : "-1" } });
+      const b = grid.createEl("button", { text: `${(m % 12) + 1}월`, attr: { type: "button", "aria-label": monthTitle(m), "aria-pressed": String(m === opts.value), tabindex: m === cursor ? "0" : "-1" } });
       b.disabled = m < min;
       b.toggleClass("is-selected", m === opts.value);
+      b.toggleClass("is-range", !!opts.range && m >= opts.range[0] && m <= opts.range[1]);
       b.toggleClass("is-current", m === current);
       b.addEventListener("click", () => pick(m));
       if (focus && m === cursor) b.focus({ preventScroll: true });
@@ -617,9 +624,24 @@ function openMonthPicker(anchor, opts) {
   place();
   move(cursor, true);
 }
+// ▲ shared/month-picker.js
 
+// ▼ shared/date-picker.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// dates.js 와 month-picker.js 를 씀. 모양은 date-picker.css
 // ─────────────────────────────── 날짜 선택기: 한 달 달력. 제목을 누르면 월 선택기로 바뀌고, 월을 고르면 돌아옴
-// opts: { label, value(지금 날짜 "2026-12-01"), cursor?(처음 보여줄 날짜), weekStart, owner?, onPick }
+const WEEK_DAYS = ["일", "월", "화", "수", "목", "금", "토"];
+const monthNum = (key) => +key.slice(0, 4) * 12 + +key.slice(5, 7) - 1;
+const shiftDay = (key, by) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return dateKey(new Date(y, m - 1, d + by));
+};
+// 같은 날짜로 by 달 옮김. 그 달에 없는 날(31일 등)이면 마지막 날로
+const shiftMonth = (key, by) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return dateKey(new Date(y, m - 1 + by, Math.min(d, new Date(y, m + by, 0).getDate())));
+};
+
+// opts: { label, value(지금 날짜 "2026-12-01", 없으면 null), cursor?(처음 보여줄 날짜), weekStart, owner?, app?, onPick }
 function openDatePicker(anchor, opts) {
   const today = todayKey();
   let cursor = opts.cursor ?? opts.value; // 방향키로 움직이는 자리
@@ -627,6 +649,7 @@ function openDatePicker(anchor, opts) {
   const { head, grid, foot, nav, close, place } = openGridPicker(anchor, {
     label: opts.label,
     owner: opts.owner,
+    app: opts.app,
     cls: "is-days",
     keys: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, PageUp: "prev", PageDown: "next" },
     onMove: (by) => move(by === "prev" ? shiftMonth(cursor, -1) : by === "next" ? shiftMonth(cursor, 1) : shiftDay(cursor, by), true),
@@ -636,13 +659,14 @@ function openDatePicker(anchor, opts) {
     opts.onPick(key);
   };
   nav("chevron-left", "이전 달", () => move(shiftMonth(cursor, -1)));
-  const title = head.createEl("button", { cls: "journal-months-year", attr: { type: "button" } });
+  const title = head.createEl("button", { cls: "rotein-picker-year", attr: { type: "button" } });
   title.addEventListener("click", () => {
     const month = monthNum(cursor);
     openMonthPicker(anchor, {
       label: "월",
       value: month,
       owner: opts.owner,
+      app: opts.app,
       onPick: (m) => openDatePicker(anchor, { ...opts, cursor: shiftMonth(cursor, m - month) }),
     });
   });
@@ -655,7 +679,7 @@ function openDatePicker(anchor, opts) {
     grid.empty();
     for (let i = 0; i < 7; i++) {
       const dow = (opts.weekStart + i) % 7;
-      grid.createDiv({ cls: `journal-days-dow dow-${dow}`, text: DOW_NAMES[dow] });
+      grid.createDiv({ cls: `rotein-picker-dow dow-${dow}`, text: WEEK_DAYS[dow] });
     }
     const lead = (new Date(y, m - 1, 1).getDay() - opts.weekStart + 7) % 7;
     for (let i = 0; i < lead; i++) grid.createDiv();
@@ -665,7 +689,7 @@ function openDatePicker(anchor, opts) {
       const b = grid.createEl("button", {
         cls: `dow-${new Date(y, m - 1, d).getDay()}`,
         text: String(d),
-        attr: { type: "button", "aria-label": labelOf(key, true), "aria-pressed": String(key === opts.value), tabindex: key === cursor ? "0" : "-1" },
+        attr: { type: "button", "aria-label": `${y}년 ${m}월 ${d}일 (${WEEK_DAYS[new Date(y, m - 1, d).getDay()]})`, "aria-pressed": String(key === opts.value), tabindex: key === cursor ? "0" : "-1" },
       });
       b.toggleClass("is-selected", key === opts.value);
       b.toggleClass("is-current", key === today);
@@ -674,7 +698,7 @@ function openDatePicker(anchor, opts) {
     }
   }
   function move(to, focus) {
-    if (validKey(to) && +to.slice(0, 4) >= 1000) cursor = to;
+    if (/^[1-9]\d{3}-/.test(to)) cursor = to;
     draw(focus);
   }
 
@@ -683,6 +707,7 @@ function openDatePicker(anchor, opts) {
   place();
   move(cursor, true);
 }
+// ▲ shared/date-picker.js
 
 // ─────────────────────────────── 태그 선택기: 검색 + 많이 쓴 순 목록. 여러 개 고를 수 있고 열어 둔 채로 계속 고름
 // 입력한 글 → 태그 이름. 띄어쓰기는 태그에 쓸 수 없어 _ 로
@@ -989,6 +1014,7 @@ function heatRange(year, weekStart, weeks, today = new Date()) {
   return { from: new Date(y, m, start - (weeks - 1) * 7), to: new Date(y, m, start + 6), label: "최근" };
 }
 
+// ▼ shared/drag-scroll.js (여기 말고 원본을 고친 뒤 ./sync.sh)
 // 마우스로 끌어서 가로 스크롤 (5px 넘게 움직여야 끌기로 봄 → 그보다 짧으면 평소 클릭)
 // 터치는 브라우저 기본 스크롤을 그대로 씀
 const DRAG_SCROLL_PX = 5;
@@ -1027,6 +1053,7 @@ function dragToScroll(scroll) {
     document.addEventListener("pointercancel", onUp, true);
   });
 }
+// ▲ shared/drag-scroll.js
 
 // ─────────────────────────────── 리스트 보기: 한 해의 문서를 날짜 순으로 (최신이 아래). 높이는 styles.css .journal-feed
 // 데이뷰도 함께 씀. scope: "2026"(그 해의 문서 모두) 또는 "2026-12-01"(팝오버처럼 그날, 그달, 그해 순)

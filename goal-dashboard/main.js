@@ -10,24 +10,20 @@ const EASE_IN = 2;
 const DEFAULT_EASE = 2;
 const MAX_EASE = 10;
 const STEP_SAVE_MS = 600; // 화살표를 마지막으로 누르고 저장하기까지
-const TAP_MOVE = 20; // 손가락이 이보다(px) 움직이면 탭이 아님
-const TAP_AGAIN_MS = 700; // 탭하고 이 시간 안에는 연타 중으로 봄
 const REDRAW_MS = 1500; // 저장 뒤 이 시간 안에 다시 그려지면 저장 때문으로 봄
 
+// ▼ shared/dates.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 날짜는 "2026-12-01" 글자로 다룸. 글자 순서가 곧 날짜 순서
 const pad = (n) => String(n).padStart(2, "0");
-const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`; // m: 0-based
+const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
+const todayKey = () => dateKey(new Date());
+// ▲ shared/dates.js
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 // 달은 "연 * 12 + 월(0부터)" 인 정수 하나로 다룸
-const monthOf = (d) => d.getFullYear() * 12 + d.getMonth();
-const monthKey = (m) => `${Math.floor(m / 12)}-${pad((m % 12) + 1)}`;
-const monthTitle = (m) => `${Math.floor(m / 12)}년 ${(m % 12) + 1}월`;
 function parseMonth(text) {
   const m = /^(\d{4})-(\d{1,2})$/.exec(String(text ?? "").trim());
   return m && +m[1] >= 1000 && +m[2] >= 1 && +m[2] <= 12 ? +m[1] * 12 + +m[2] - 1 : null;
-}
-function parseNumber(text) {
-  const t = String(text ?? "").trim().replace(/,/g, "");
-  return /^-?\d+(\.\d+)?$/.test(t) ? +t : null;
 }
 const decimals = (n) => (/\.(\d+)$/.exec(String(n))?.[1].length ?? 0);
 const roundTo = (n, digits) => +n.toFixed(Math.min(digits, 10));
@@ -180,6 +176,13 @@ const HEADERS = {
 };
 const HEADER_RE = /^# (목표|선행지표 \((숫자형 0|투두형 1)\)): /;
 
+// ▼ shared/fields.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 블록 한 줄의 칸을 읽고 씀
+function parseNumber(text) {
+  const t = String(text ?? "").trim().replace(/,/g, "");
+  return /^-?\d+(\.\d+)?$/.test(t) ? +t : null;
+}
+
 // 쉼표로 나눔. "따옴표" 와 {중괄호} 안의 쉼표는 나누지 않음. 짝이 안 맞으면 null
 function splitFields(line) {
   const out = [];
@@ -216,10 +219,12 @@ function splitFields(line) {
 const unquote = (v) => (/^"[\s\S]*"$/.test(v) && v.length > 1 ? v.slice(1, -1).replace(/""/g, '"') : v);
 const quote = (v) => (/[,"{}]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const cleanName = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
-// 목표 메모 (habit-calendar 와 같은 방식): 줄마다 앞뒤 공백과 빈 줄은 버리고 이어진 공백은 하나로 줄이고, 한 줄에 적히게 줄바꿈은 \n, 역슬래시는 \\ 로 씀
+// 메모: 줄마다 앞뒤 공백과 빈 줄은 버리고 이어진 공백은 하나로 줄이고, 한 줄에 적히게 줄바꿈은 \n, 역슬래시는 \\ 로 씀
 const cleanMemo = (v) => String(v ?? "").split(/\r?\n/).map(cleanName).filter(Boolean).join("\n");
 const escapeMemo = (v) => v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
 const unescapeMemo = (v) => v.replace(/\\([n\\])/g, (_, c) => (c === "n" ? "\n" : c));
+// ▲ shared/fields.js
+
 // 완수월. 0.6 까지는 1/0 이었으므로 1 은 이번 달(기간 밖이면 가까운 끝)로, 목표일이 있었으면 그 달로 읽음
 // → 달, 못 끝냈으면 null, 읽을 수 없으면 undefined
 function parseDone(text, ind, oldDate) {
@@ -391,8 +396,9 @@ function serialize(data) {
   return [...out, ...data.extra].join("\n");
 }
 
-// 노트 안의 goal-dashboard 블록 위치들: { start: 여는 줄, end: 닫는 줄 }
-function findBlocks(lines) {
+// ▼ shared/note-block.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 노트 안의 lang 블록 위치들: { start: 여는 줄, end: 닫는 줄 }
+function findBlocks(lines, lang) {
   const out = [];
   let open = null;
   lines.forEach((line, i) => {
@@ -404,23 +410,32 @@ function findBlocks(lines) {
       return;
     }
     const o = /^\s*(`{3,}|~{3,})\s*([^\s`]*)/.exec(line);
-    if (o) open = { fence: o[1], start: i, mine: o[2].toLowerCase() === "goal-dashboard" };
+    if (o) open = { fence: o[1], start: i, mine: o[2].toLowerCase() === lang };
   });
   return out;
 }
 
+// lineStart 줄에서 여는 블록의 내용을 edit(내용) 이 돌려준 글로 바꾼 노트. 줄이 밀렸어도 블록이 하나뿐이면 그것으로 봄
+// 블록을 못 찾거나 edit 이 null 을 돌려주면 null
+function editBlock(text, lang, lineStart, edit) {
+  const lines = text.split("\n");
+  const blocks = findBlocks(lines, lang);
+  const b = blocks.find((x) => x.start === lineStart) ?? (blocks.length === 1 ? blocks[0] : null);
+  if (!b) return null;
+  const body = edit(lines.slice(b.start + 1, b.end).join("\n"));
+  if (body == null) return null;
+  lines.splice(b.start + 1, b.end - b.start - 1, ...(body ? body.split("\n") : []));
+  return lines.join("\n");
+}
+// ▲ shared/note-block.js
+
 // 노트의 지금 내용에 change(data) 를 적용한 새 글. 블록을 못 찾거나 change 가 false 면 null
 // 화면이 아니라 파일의 최신 내용을 고치므로, 그사이 동기화된 기록을 덮어쓰지 않음
 function applyToText(text, lineStart, change) {
-  const lines = text.split("\n");
-  const blocks = findBlocks(lines);
-  const b = blocks.find((x) => x.start === lineStart) ?? (blocks.length === 1 ? blocks[0] : null);
-  if (!b) return null;
-  const data = parseSource(lines.slice(b.start + 1, b.end).join("\n"));
-  if (change(data) === false) return null;
-  const body = serialize(data);
-  lines.splice(b.start + 1, b.end - b.start - 1, ...(body ? body.split("\n") : []));
-  return lines.join("\n");
+  return editBlock(text, "goal-dashboard", lineStart, (source) => {
+    const data = parseSource(source);
+    return change(data) === false ? null : serialize(data);
+  });
 }
 
 // ─────────────────────────────── 고치기 (applyToText 의 change)
@@ -548,25 +563,28 @@ function changedFields(before, after) {
   return Object.fromEntries(Object.entries(after).filter(([k, v]) => k !== "values" && k !== "done" && JSON.stringify(v) !== JSON.stringify(before[k])));
 }
 
+// ▼ shared/month-picker.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// dates.js 와 obsidian 의 setIcon 을 씀. 모양은 month-picker.css
 // ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달
-// 블록 안에 두면 잘릴 수 있어 body 에 띄움. 한 번에 하나만 열림
-let picker = null; // { anchor, close }
+// 창은 날짜 선택기와 함께 씀. 월은 `연 * 12 + (월 - 1)` 숫자로 다룸
+// 블록 안에 두면 잘릴 수 있어 body 에 띄움. 다이얼로그 안이면 다이얼로그에 (밖에 두면 뒤에 가려지고 포커스를 빼앗김). 한 번에 하나만 열림
+let picker = null; // 열린 창 { el, anchor, owner?, close }
 const MONTH_COLS = 4;
+const monthOf = (d) => d.getFullYear() * 12 + d.getMonth();
+const monthKey = (m) => `${Math.floor(m / 12)}-${pad((m % 12) + 1)}`;
+const monthTitle = (m) => `${Math.floor(m / 12)}년 ${(m % 12) + 1}월`;
 
-// opts: { label, value, min?, range?: [시작, 끝] (옅게 칠할 기간), extra?: { text, month }, onPick }
-function openMonthPicker(anchor, opts) {
+// 월·날짜 선택기가 함께 쓰는 창: 머리(이전, 제목, 다음) + 칸 + 아래 버튼
+// o: { label, owner?, app?, cls?, onMove(칸 수), keys: { 키 이름: 칸 수 } }. 칸 밖(머리·아래)에서는 PageUp·PageDown 만 받음
+function openGridPicker(anchor, o) {
   picker?.close();
   const doc = anchor.ownerDocument;
   const win = doc.defaultView;
-  const min = opts.min ?? 1000 * 12;
-  const max = 9999 * 12 + 11;
-  const current = monthOf(new Date());
-  let cursor = opts.value; // 방향키로 움직이는 자리
-
-  const el = doc.body.createDiv({ cls: "goal-dash-picker", attr: { role: "dialog", "aria-label": `${opts.label} 선택` } });
+  const el = (anchor.closest(".modal-container") ?? doc.body).createDiv({ cls: `rotein-picker ${o.cls ?? ""}`, attr: { role: "dialog", "aria-label": `${o.label} 선택` } });
   const close = (refocus) => {
     if (picker?.el !== el) return;
     picker = null;
+    if (scope) o.app.keymap.popScope(scope);
     el.remove();
     doc.removeEventListener("pointerdown", onOutside, true);
     win.removeEventListener("scroll", onScroll, true);
@@ -577,22 +595,77 @@ function openMonthPicker(anchor, opts) {
   const onOutside = (e) => !el.contains(e.target) && !anchor.contains(e.target) && close();
   const onScroll = (e) => !el.contains(e.target) && close();
   const onResize = () => close();
+
+  const head = el.createDiv({ cls: "rotein-picker-head" });
+  const grid = el.createDiv({ cls: "rotein-picker-grid" });
+  const foot = el.createDiv({ cls: "rotein-picker-foot" });
+  const nav = (icon, label, fn) => {
+    const b = head.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": label } });
+    setIcon(b, icon);
+    b.addEventListener("click", fn);
+    return b;
+  };
+
+  el.addEventListener("keydown", (e) => {
+    const by = o.keys[e.key];
+    if (e.key === "Escape") close(true);
+    else if (by && (grid.contains(e.target) || e.key.startsWith("Page"))) o.onMove(by);
+    else if (e.key === "Tab") {
+      // 열려 있는 동안 포커스가 창 안에서 돎
+      const items = [...el.querySelectorAll("button:not(:disabled)")].filter((b) => b.tabIndex >= 0);
+      const edge = e.shiftKey ? items[0] : items[items.length - 1];
+      if (e.target !== edge) return;
+      (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  // app: 다이얼로그 안에서 열 때 넘김. 옵시디언이 Esc 를 먼저 받아 다이얼로그까지 닫으므로, 열려 있는 동안 이 창이 받음
+  const scope = o.app && new (require("obsidian").Scope)();
+  scope?.register([], "Escape", () => {
+    close(true);
+    return false;
+  });
+  if (scope) o.app.keymap.pushScope(scope);
+
+  picker = { el, anchor, owner: o.owner, close };
+  // 칸을 다 그린 뒤에. 아래에 자리가 없으면 위에. 화면 밖으로 나가지 않게
+  const place = () => {
+    const a = anchor.getBoundingClientRect();
+    const { offsetWidth: w, offsetHeight: h } = el;
+    const top = a.bottom + 4 + h <= win.innerHeight - 8 ? a.bottom + 4 : a.top - 4 - h;
+    el.style.left = `${Math.max(8, Math.min(a.left, win.innerWidth - w - 8))}px`;
+    el.style.top = `${Math.max(8, Math.min(top, win.innerHeight - h - 8))}px`;
+    doc.addEventListener("pointerdown", onOutside, true);
+    win.addEventListener("scroll", onScroll, true);
+    win.addEventListener("resize", onResize);
+    anchor.setAttribute("aria-expanded", "true");
+  };
+  return { head, grid, foot, nav, close, place };
+}
+
+// opts: { label, value(지금 월, 없으면 null), cursor?(처음 보여줄 월), min?, range?: [시작, 끝] (옅게 칠할 기간), extra?: { text, month }, owner?, app?, onPick }
+function openMonthPicker(anchor, opts) {
+  const min = opts.min ?? 1000 * 12;
+  const max = 9999 * 12 + 11;
+  const current = monthOf(new Date());
+  let cursor = opts.cursor ?? opts.value; // 방향키로 움직이는 자리
+
+  const { head, grid, foot, nav, close, place } = openGridPicker(anchor, {
+    label: opts.label,
+    owner: opts.owner,
+    app: opts.app,
+    keys: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -MONTH_COLS, ArrowDown: MONTH_COLS, PageUp: -12, PageDown: 12 },
+    onMove: (by) => move(cursor + by, true),
+  });
   const pick = (month) => {
     close(true);
     opts.onPick(month);
   };
-
-  const head = el.createDiv({ cls: "goal-dash-picker-head" });
-  const nav = (icon, label, by) => {
-    const b = head.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": label } });
-    setIcon(b, icon);
-    b.addEventListener("click", () => move(cursor + by * 12));
-    return b;
-  };
-  const prev = nav("chevron-left", "이전 해", -1);
-  const title = head.createSpan({ cls: "goal-dash-picker-year", attr: { "aria-live": "polite" } });
-  const next = nav("chevron-right", "다음 해", 1);
-  const grid = el.createDiv({ cls: "goal-dash-picker-grid" });
+  const prev = nav("chevron-left", "이전 해", () => move(cursor - 12));
+  const title = head.createSpan({ cls: "rotein-picker-year", attr: { "aria-live": "polite" } });
+  const next = nav("chevron-right", "다음 해", () => move(cursor + 12));
 
   function draw(focus) {
     const year = Math.floor(cursor / 12);
@@ -615,41 +688,15 @@ function openMonthPicker(anchor, opts) {
     draw(focus);
   }
 
-  const foot = el.createDiv({ cls: "goal-dash-picker-foot" });
   for (const x of [opts.extra, { text: "이번 달", month: current }]) {
-    if (!x || x.month < min) continue;
+    if (!x || x.month < min || x.month === opts.value) continue;
     foot.createEl("button", { text: x.text, attr: { type: "button" } }).addEventListener("click", () => pick(x.month));
   }
-
-  el.addEventListener("keydown", (e) => {
-    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -MONTH_COLS, ArrowDown: MONTH_COLS, PageUp: -12, PageDown: 12 }[e.key];
-    if (e.key === "Escape") close(true);
-    else if (by && (grid.contains(e.target) || Math.abs(by) === 12)) move(cursor + by, true);
-    else if (e.key === "Tab") {
-      // 열려 있는 동안 포커스가 창 안에서 돎
-      const items = [...el.querySelectorAll("button:not(:disabled)")].filter((b) => b.tabIndex >= 0);
-      const edge = e.shiftKey ? items[0] : items[items.length - 1];
-      if (e.target !== edge) return;
-      (e.shiftKey ? items[items.length - 1] : items[0]).focus();
-    } else return;
-    e.preventDefault();
-    e.stopPropagation();
-  });
-
-  picker = { el, anchor, close };
   move(cursor);
-  // 아래에 자리가 없으면 위에. 화면 밖으로 나가지 않게
-  const a = anchor.getBoundingClientRect();
-  const { offsetWidth: w, offsetHeight: h } = el;
-  const top = a.bottom + 4 + h <= win.innerHeight - 8 ? a.bottom + 4 : a.top - 4 - h;
-  el.style.left = `${Math.max(8, Math.min(a.left, win.innerWidth - w - 8))}px`;
-  el.style.top = `${Math.max(8, Math.min(top, win.innerHeight - h - 8))}px`;
-  doc.addEventListener("pointerdown", onOutside, true);
-  win.addEventListener("scroll", onScroll, true);
-  win.addEventListener("resize", onResize);
-  anchor.setAttribute("aria-expanded", "true");
+  place();
   move(cursor, true);
 }
+// ▲ shared/month-picker.js
 
 // ─────────────────────────────── 월간 목표 그래프: 선 그래프 아래에 달마다 칸을 맞춘 표
 //   원래 목표: 처음 세운 계획 / 기록: 지난달까지 / 새 목표: 이번 달부터, 지난달 기록에서 출발
@@ -739,11 +786,15 @@ function drawChart(box, ind) {
 //   memos: 아직 저장하지 않은 목표 메모 (목표 id → 입력한 글)
 const viewState = new Map();
 
+// ▼ shared/taps.js (여기 말고 원본을 고친 뒤 ./sync.sh)
 // iOS: 버튼을 연타하면 블록 바깥에 커서가 생기면서 노트 편집기에 포커스가 가고 키보드가 올라옴
 // 탭의 기본 동작을 막고 click 만 직접 보냄. 입력칸은 포커스를 받아야 하므로 그대로 둠
+const TAP_MOVE = 20; // 손가락이 이보다(px) 움직이면 탭이 아님
+const TAP_AGAIN_MS = 700; // 탭하고 이 시간 안에는 연타 중으로 봄
 let lastTap = -Infinity; // 블록 안을 마지막으로 탭한 시각. 저장으로 블록이 새로 그려져도 이어지게 전역에 둠
 const FIELD = "select, textarea, input:not([type='checkbox'])";
 
+// state.touching: 손가락이 닿아 있는지. 누르고 있는 버튼에는 is-pressed 가 붙음
 function ownTaps(root, state) {
   const starts = new Map(); // 손가락 id → 누른 자리와 버튼
   const release = (t) => {
@@ -787,18 +838,20 @@ function ownTaps(root, state) {
   });
 }
 
+// rootSelector: 블록의 바깥 요소 (".goal-dash" 등)
 // 그래도 연타 중에 블록을 담은 편집기가 포커스를 받으면 바로 되돌림. 블록 바깥을 직접 탭한 것은 그대로 둠
-function guardEditorFocus(plugin) {
-  plugin.registerDomEvent(document, "touchstart", (e) => !e.target.closest?.(".goal-dash") && (lastTap = -Infinity), { capture: true, passive: true });
+function guardEditorFocus(plugin, rootSelector) {
+  plugin.registerDomEvent(document, "touchstart", (e) => !e.target.closest?.(rootSelector) && (lastTap = -Infinity), { capture: true, passive: true });
   plugin.registerDomEvent(
     document,
     "focusin",
     (e) => {
-      if (performance.now() - lastTap < TAP_AGAIN_MS && e.target.isContentEditable && e.target.querySelector(".goal-dash")) e.target.blur();
+      if (performance.now() - lastTap < TAP_AGAIN_MS && e.target.isContentEditable && e.target.querySelector(rootSelector)) e.target.blur();
     },
     true
   );
 }
+// ▲ shared/taps.js
 
 function render(plugin, el, source, ctx) {
   let data = parseSource(source);
@@ -1656,6 +1709,8 @@ class GoalModal extends Modal {
   }
 }
 
+// ▼ shared/confirm-modal.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// opts: { title, text, ok(버튼 글자), onOk }. obsidian 의 Modal 을 씀
 class ConfirmModal extends Modal {
   constructor(app, opts) {
     super(app);
@@ -1678,16 +1733,17 @@ class ConfirmModal extends Modal {
     this.contentEl.empty();
   }
 }
+// ▲ shared/confirm-modal.js
 
 module.exports = class GoalDashboardPlugin extends Plugin {
   onload() {
     this.views = new Set(); // 화면에 떠 있는 블록들
-    guardEditorFocus(this);
+    guardEditorFocus(this, ".goal-dash");
     this.registerMarkdownCodeBlockProcessor("goal-dashboard", (source, el, ctx) => render(this, el, source, ctx));
-    let today = dateKey(new Date());
+    let today = todayKey();
     this.registerInterval(
       window.setInterval(() => {
-        const now = dateKey(new Date());
+        const now = todayKey();
         if (now === today) return;
         today = now;
         for (const v of this.views) v.refresh();

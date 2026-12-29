@@ -1,0 +1,106 @@
+/* ───────── 월 선택기 */
+.rotein-picker {
+  position: fixed;
+  z-index: var(--layer-popover);
+  box-sizing: border-box;
+  width: 256px;
+  padding: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+/* Obsidian은 aria-label 을 툴팁으로 띄움. 뜻을 글자로 알 수 없는 아이콘에만 */
+.rotein-picker {
+  --no-tooltip: true;
+}
+.rotein-picker .clickable-icon {
+  --no-tooltip: false;
+}
+.rotein-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.rotein-picker-year {
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+.rotein-picker button {
+  cursor: pointer;
+}
+.rotein-picker button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.rotein-picker-head button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.rotein-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr); /* month-picker.js 의 MONTH_COLS 와 같게 */
+  row-gap: 4px;
+}
+.rotein-picker-grid button {
+  height: 36px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+  color: var(--text-normal);
+}
+/* 고른 기간 */
+.rotein-picker-grid button.is-range {
+  border-radius: 0;
+  background: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
+}
+.rotein-picker-grid button.is-current {
+  font-weight: var(--font-bold);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.rotein-picker-grid button:not(:disabled, .is-selected):hover {
+  background: var(--background-modifier-hover);
+}
+.rotein-picker-grid button.is-selected {
+  border-radius: var(--radius-s);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.rotein-picker button:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 1px;
+}
+.rotein-picker-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+}
+.rotein-picker-foot button {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  font-size: var(--font-ui-smaller);
+}
+.rotein-picker-foot:empty {
+  display: none;
+}
+.is-mobile .rotein-picker {
+  width: 296px;
+}
+.is-mobile .rotein-picker :is(.rotein-picker-head, .rotein-picker-grid, .rotein-picker-foot) button {
+  height: 44px;
+}
+.is-mobile .rotein-picker-head button {
+  width: 44px;
+}

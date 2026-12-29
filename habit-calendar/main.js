@@ -11,12 +11,14 @@ const VIEW_ALIAS = {
 };
 
 // ─────────────────────────────── 날짜 유틸
+// ▼ shared/dates.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 날짜는 "2026-12-01" 글자로 다룸. 글자 순서가 곧 날짜 순서
 const pad = (n) => String(n).padStart(2, "0");
 const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`; // m: 0-based
-const todayKey = () => {
-  const t = new Date();
-  return keyOf(t.getFullYear(), t.getMonth(), t.getDate());
-};
+const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
+const todayKey = () => dateKey(new Date());
+// ▲ shared/dates.js
+
 function validDate(y, m, d) {
   const dt = new Date(y, m, d);
   return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
@@ -289,7 +291,6 @@ function heatWeeksFor(width) {
   return Math.max(HEAT_MIN_WEEKS, Math.min(HEAT_MAX_WEEKS, n));
 }
 const HEAT_MIN = 20; // 전체보기에서 가장 연한 색의 진하기(%)
-const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
 
 // 히트맵 기간: year가 null이면 최근 weeks주(폭에 맞춤), 아니면 그 해 1월 1일 ~ 12월 31일
 function heatRange(year, weekStart, weeks) {
@@ -351,6 +352,7 @@ function initScroll(scroll, state, view, year) {
   so.observe(scroll);
 }
 
+// ▼ shared/drag-scroll.js (여기 말고 원본을 고친 뒤 ./sync.sh)
 // 마우스로 끌어서 가로 스크롤 (5px 넘게 움직여야 끌기로 봄 → 그보다 짧으면 평소 클릭)
 // 터치는 브라우저 기본 스크롤을 그대로 씀
 const DRAG_SCROLL_PX = 5;
@@ -376,7 +378,7 @@ function dragToScroll(scroll) {
       document.removeEventListener("pointercancel", onUp, true);
       if (!panning) return;
       scroll.removeClass("is-panning");
-      // 끌고 놓을 때 생기는 클릭이 칸 체크로 처리되지 않게 한 번 막음
+      // 끌고 놓을 때 생기는 클릭이 팝오버 열기로 처리되지 않게 한 번 막음
       const block = (ev) => {
         ev.stopPropagation();
         ev.preventDefault();
@@ -389,6 +391,7 @@ function dragToScroll(scroll) {
     document.addEventListener("pointercancel", onUp, true);
   });
 }
+// ▲ shared/drag-scroll.js
 
 // 기간의 잔디 격자를 그림. decorate(cell, k, date)로 칸을 꾸밈
 // 기간 밖 칸은 자리만 차지하고, 오늘 이후 칸은 빈 칸(클릭 안 됨)

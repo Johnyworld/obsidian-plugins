@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# 플러그인에 복사된 공통 코드가 shared/ 원본과 다르면 커밋을 막습니다.
+# 작업 폴더가 아니라 커밋에 들어갈 내용(stage 한 것)을 검사합니다.
+# ./sync.sh 를 한 번 실행하면 켜집니다 (git config core.hooksPath .githooks).
+
+set -euo pipefail
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+git checkout-index --all --prefix="$tmp/"
+[ -f "$tmp/sync.sh" ] || exit 0
+
+if ! out="$(bash "$tmp/sync.sh" --check 2>&1)"; then
+  {
+    echo "커밋을 멈췄습니다: 공통 코드 복사본이 shared/ 원본과 다릅니다."
+    echo "$out"
+    echo "shared/ 의 원본을 고친 뒤 ./sync.sh 를 실행하고, 바뀐 파일을 git add 하세요."
+  } >&2
+  exit 1
+fi

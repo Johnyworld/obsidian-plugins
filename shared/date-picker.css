@@ -1,0 +1,42 @@
+/* ───────── 날짜 선택기 (month-picker.css 에 더함) */
+.rotein-picker.is-days .rotein-picker-grid {
+  grid-template-columns: repeat(7, 1fr);
+  grid-template-rows: 22px;
+  grid-auto-rows: 32px;
+  row-gap: 2px;
+  min-height: 226px; /* 여섯 주. 달마다 창 높이가 달라지지 않게 */
+}
+.rotein-picker.is-days .rotein-picker-grid button {
+  height: 32px;
+}
+.rotein-picker.is-days .rotein-picker-head button.rotein-picker-year {
+  width: auto;
+  padding: 0 8px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+}
+.rotein-picker.is-days .rotein-picker-head button.rotein-picker-year:hover {
+  background: var(--background-modifier-hover);
+}
+.rotein-picker-dow {
+  align-self: center;
+  text-align: center;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+.rotein-picker-dow.dow-0,
+.rotein-picker.is-days .rotein-picker-grid button.dow-0:not(.is-selected) {
+  color: var(--color-red);
+}
+.is-mobile .rotein-picker.is-days {
+  width: min(324px, calc(100vw - 16px));
+}
+.is-mobile .rotein-picker.is-days .rotein-picker-grid {
+  grid-auto-rows: 44px;
+  min-height: 298px;
+}
+.is-mobile .rotein-picker.is-days .rotein-picker-grid button {
+  height: 44px;
+}

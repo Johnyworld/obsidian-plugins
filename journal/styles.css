@@ -17,7 +17,7 @@
   background: var(--background-primary);
   font-size: var(--font-ui-small);
 }
-.journal.is-heatmap {
+.journal:is(.is-heatmap, .is-list) {
   max-width: 760px;
 }
 /* 라이브 프리뷰: 블록 hover 시 생기는 아웃라인 제거 */
@@ -30,6 +30,7 @@
 /* ───────── 헤더 */
 .journal-head {
   display: flex;
+  flex-wrap: wrap; /* 좁으면 보기 버튼을 다음 줄로 */
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -63,7 +64,7 @@
 .is-mobile .journal button.journal-title {
   height: 32px;
 }
-.journal.is-heatmap .journal-title {
+.journal:is(.is-heatmap, .is-list) .journal-title {
   min-width: 64px;
 }
 .journal-btn {
@@ -88,6 +89,7 @@
 .journal-seg {
   display: inline-flex;
   flex: none;
+  margin-left: auto;
   gap: 2px;
 }
 .journal .journal-seg .journal-seg-btn {
@@ -289,6 +291,32 @@
   outline-offset: 1px;
 }
 
+/* ───────── 리스트: 최대 높이까지만 늘어나고 그 안에서 스크롤 */
+.journal.is-list {
+  padding-bottom: 0;
+}
+.journal-feed {
+  max-height: min(480px, 60vh);
+  margin: 0 -12px; /* .journal 의 좌우 여백만큼 넓혀 가장자리까지 채움 */
+  border-radius: 0 0 calc(var(--radius-m) - 1px) calc(var(--radius-m) - 1px);
+  scrollbar-width: none;
+  border-top: 1px solid var(--background-modifier-border);
+  overflow-y: auto;
+  overflow-anchor: none; /* 보던 자리는 main.js 가 맞춤 */
+  color: var(--text-normal);
+}
+.journal-feed::-webkit-scrollbar {
+  display: none;
+}
+.journal-feed .is-hidden {
+  display: none;
+}
+.journal-feed-empty {
+  padding: 24px 8px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
 /* ───────── 팝오버 */
 .journal-pop {
   position: fixed;
@@ -338,13 +366,14 @@
 
 /* Obsidian은 aria-label 을 툴팁으로 띄움. 창 안에서는 뜻을 글자로 알 수 없는 아이콘에만 */
 .journal-pop,
+.journal-feed,
 .journal-months,
 .journal-finder,
-.journal-pop .journal-grip {
+:is(.journal-pop, .journal-feed) .journal-grip {
   --no-tooltip: true;
 }
-.journal-pop .clickable-icon:not(.journal-grip),
-.journal-pop .journal-subs,
+:is(.journal-pop, .journal-feed) .clickable-icon:not(.journal-grip),
+:is(.journal-pop, .journal-feed) .journal-subs,
 .journal-months .clickable-icon {
   --no-tooltip: false;
 }
@@ -373,7 +402,7 @@
   position: relative;
 }
 /* 순서 손잡이 */
-.journal-pop .journal-grip {
+:is(.journal-pop, .journal-feed) .journal-grip {
   position: absolute;
   top: 0;
   left: 0;
@@ -384,11 +413,11 @@
   cursor: grab;
   touch-action: none; /* 끌 때 화면이 스크롤되지 않게 */
 }
-.journal-pop .journal-grip:is(:hover, :active) {
+:is(.journal-pop, .journal-feed) .journal-grip:is(:hover, :active) {
   background: none;
   color: var(--text-faint);
 }
-.journal-pop .journal-grip:is(:hover, :active) svg {
+:is(.journal-pop, .journal-feed) .journal-grip:is(:hover, :active) svg {
   opacity: var(--icon-opacity);
 }
 .journal-grip svg {
@@ -411,9 +440,9 @@
 .journal-item.is-dragging .journal-grip {
   cursor: grabbing;
 }
-.journal-pop .journal-check,
+:is(.journal-pop, .journal-feed) .journal-check,
 .journal-mark,
-.journal-pop .journal-kind {
+:is(.journal-pop, .journal-feed) .journal-kind {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -424,7 +453,7 @@
   margin: 6px 0;
   padding: 0;
 }
-.journal-pop .journal-check {
+:is(.journal-pop, .journal-feed) .journal-check {
   position: relative;
   border: 1.5px solid var(--journal-todo);
   border-radius: 4px;
@@ -434,12 +463,12 @@
   cursor: pointer;
 }
 /* 누르는 영역만 넓힘 */
-.journal-pop .journal-check::before {
+:is(.journal-pop, .journal-feed) .journal-check::before {
   content: "";
   position: absolute;
   inset: -7px -5px;
 }
-.journal-pop .is-done .journal-check {
+:is(.journal-pop, .journal-feed) .is-done .journal-check {
   border-color: var(--journal-done);
   background: var(--journal-done);
 }
@@ -503,7 +532,7 @@
   height: 13px;
 }
 /* 필터로 숨긴 항목 */
-.journal-pop .journal-rest {
+:is(.journal-pop, .journal-feed) .journal-rest {
   display: block;
   height: 26px;
   padding: 0 6px;
@@ -514,10 +543,10 @@
   color: var(--text-muted);
   cursor: pointer;
 }
-.journal-pop .journal-rest.is-hidden {
+:is(.journal-pop, .journal-feed) .journal-rest.is-hidden {
   display: none;
 }
-.journal-pop .journal-rest:hover {
+:is(.journal-pop, .journal-feed) .journal-rest:hover {
   color: var(--text-normal);
 }
 .journal-item.is-done .journal-text {
@@ -527,7 +556,7 @@
   color: var(--text-faint);
   text-decoration: line-through;
 }
-.journal-pop :is(button, .journal-text):focus-visible {
+:is(.journal-pop, .journal-feed) :is(button, .journal-text):focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -1px;
 }
@@ -539,7 +568,7 @@
   gap: 4px;
   padding: 2px 6px 8px calc(var(--journal-left) + 24px);
 }
-.journal-pop .journal-actions .journal-action {
+:is(.journal-pop, .journal-feed) .journal-actions .journal-action {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -553,16 +582,16 @@
   color: var(--text-normal);
   cursor: pointer;
 }
-.journal-pop .journal-actions .journal-action.is-danger {
+:is(.journal-pop, .journal-feed) .journal-actions .journal-action.is-danger {
   border-color: var(--text-error);
   color: var(--text-error);
 }
-.journal-pop .journal-actions .journal-action.is-cta {
+:is(.journal-pop, .journal-feed) .journal-actions .journal-action.is-cta {
   border-color: transparent;
   background: var(--interactive-accent);
   color: var(--text-on-accent);
 }
-.journal-pop .journal-actions .journal-action:disabled {
+:is(.journal-pop, .journal-feed) .journal-actions .journal-action:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -577,7 +606,7 @@
   width: 12px;
   height: 12px;
 }
-.journal-pop input.journal-picker {
+:is(.journal-pop, .journal-feed) input.journal-picker {
   flex: 1;
   min-width: 120px;
   max-width: 170px;
@@ -587,7 +616,7 @@
 }
 
 /* 입력칸 */
-.journal-pop .journal-kind {
+:is(.journal-pop, .journal-feed) .journal-kind {
   color: var(--text-faint);
   cursor: pointer;
 }
@@ -595,7 +624,7 @@
   width: 14px;
   height: 14px;
 }
-.journal-pop textarea.journal-input {
+:is(.journal-pop, .journal-feed) textarea.journal-input {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -864,7 +893,7 @@
   .journal-item:not(.is-selected):has(.journal-text:not(.is-fixed)):hover {
     background: var(--background-modifier-hover);
   }
-  .journal-pop .journal-actions .journal-action:not(:disabled):hover {
+  :is(.journal-pop, .journal-feed) .journal-actions .journal-action:not(:disabled):hover {
     border-color: var(--text-faint);
   }
 }
@@ -873,6 +902,12 @@
 .is-mobile .journal {
   max-width: none;
   padding: 10px 8px;
+}
+.is-mobile .journal.is-list {
+  padding-bottom: 0;
+}
+.is-mobile .journal-feed {
+  margin: 0 -8px;
 }
 .is-mobile .journal-btn,
 .is-mobile .journal .journal-seg .journal-seg-btn {
@@ -884,24 +919,24 @@
 .is-mobile .journal-text {
   padding: 7px 0;
 }
-.is-mobile .journal-pop .journal-grip {
+.is-mobile :is(.journal-pop, .journal-feed) .journal-grip {
   height: 34px;
 }
-.is-mobile .journal-pop .journal-check,
+.is-mobile :is(.journal-pop, .journal-feed) .journal-check,
 .is-mobile .journal-mark,
-.is-mobile .journal-pop .journal-kind {
+.is-mobile :is(.journal-pop, .journal-feed) .journal-kind {
   margin: 9px 0;
 }
-.is-mobile .journal-pop .journal-actions .journal-action {
+.is-mobile :is(.journal-pop, .journal-feed) .journal-actions .journal-action {
   height: 34px;
   padding: 0 10px;
 }
-.is-mobile .journal-pop :is(textarea.journal-input, input.journal-picker) {
+.is-mobile :is(.journal-pop, .journal-feed) :is(textarea.journal-input, input.journal-picker) {
   font-size: 16px; /* iOS에서 입력할 때 화면이 확대되지 않게 */
 }
-.is-mobile .journal-pop textarea.journal-input {
+.is-mobile :is(.journal-pop, .journal-feed) textarea.journal-input {
   padding: 7px 0;
 }
-.is-mobile .journal-pop input.journal-picker {
+.is-mobile :is(.journal-pop, .journal-feed) input.journal-picker {
   height: 34px;
 }

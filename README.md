@@ -13,6 +13,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [k-cals](k-cals) | Food log in a ` ```k-cals ` block: each day's total calories in weekly columns, and a day view to add what you ate. Foods live in a CSV file. Works on mobile. |
 | [dashboard](dashboard) | Books, films and shows, Bible reading and games on one page from a ` ```dashboard ` block: what is in progress, and what was finished in the last year or a chosen year. |
 | [goal-dashboard](goal-dashboard) | Goals and their leading indicators in a ` ```goal-dashboard ` block: this month's target, this week's target line and how far you are. Works on mobile. |
+| [journal](journal) | A simple bullet journal from a ` ```journal ` block: day, month and year notes on a calendar or heatmap. Click a day to read, add, check off and move items. Works on mobile. |
 
 ## Install
 
@@ -35,7 +36,7 @@ Priority: path argument > `OBSIDIAN_VAULTS` > typed input.
 - Pulls the latest version first (`git pull`), then overwrites `main.js`, `manifest.json` and `styles.css` in the vault.
 - Keeps each plugin's settings (`data.json`).
 - Replaces a symlinked plugin folder with a real copy, keeping its `data.json`. Symlinks don't sync to other devices such as an iPhone. After changing a plugin in this repo, run the script again to update your vaults.
-- Installs each plugin into a folder named after its `id`. `habit-calendar`, `csv-editor`, `dashboard` and `goal-dashboard` use the ids `rotein-habit-calendar`, `rotein-csv-editor`, `rotein-dashboard` and `rotein-goal-dashboard`, because the short ids are, or could be, used by unrelated plugins in the Obsidian store and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
+- Installs each plugin into a folder named after its `id`. `habit-calendar`, `csv-editor`, `dashboard`, `goal-dashboard` and `journal` use the ids `rotein-habit-calendar`, `rotein-csv-editor`, `rotein-dashboard`, `rotein-goal-dashboard` and `rotein-journal`, because the short ids are, or could be, used by unrelated plugins in the Obsidian store and an update would overwrite ours. Copies installed under the old ids are replaced, settings included.
 - Turns the plugins on in `community-plugins.json`. Restart Obsidian afterwards, and make sure Restricted mode is off.
 
 To install by hand instead, copy the plugin folders into `<vault>/.obsidian/plugins/`, naming each folder after the `id` in its `manifest.json`.
@@ -240,6 +241,43 @@ week-start: 월
 - To-do indicator: `goal id, name, (empty), start month, target month, 1, completion month, {task, completion month}, ...`. Completion months are left out until done. In the form before 0.7.0 (`{task, 1, 2027-03-09}`), a done task gets the month of its due date (this month at the latest), and due dates are dropped on the next save.
 - Put names and memos containing a comma or braces in double quotes.
 - `week-start` (default Monday) and `view` (default `month`) are optional. Lines the plugin can't read are kept as they are, and the year and month views show how many there are.
+
+## journal
+
+A simple bullet journal. Add an empty ` ```journal ` block to any note. It reads and writes the notes `2026.md`, `2026-12.md` and `2026-12-01.md` in `area/diary`. Missing notes are created when you first add something.
+
+```journal
+folder: area/diary
+week-start: 일
+view: heatmap
+```
+
+All settings are optional. The defaults are `area/diary`, Monday and the calendar; the header buttons save `view`.
+
+### Format
+
+```
+- memo
+- [ ] to do
+- [x] done
+- [ ] ~~cancelled~~
+- [ ] → ~~moved to another day, month or year~~
+- [ ] ← ~~sent up to the month or year~~
+```
+
+### Calendar and heatmap
+
+- **Calendar:** each day shows a dot per item: blue ring to do, green done, gray memo. Cancelled and moved items aren't counted.
+- **Heatmap:** one calendar year; the more items a day has, the darker the blue.
+
+### Day popover
+
+Click a day to see that day, its month and its year, in that order.
+
+- **Checkbox:** switches between to do and done.
+- **Click an item** for what you can do with it. To-dos of a day can go to the month, the year or another date; those of a month to a date, another month or the year; those of a year to a date, a month or another year. You can also complete, cancel, edit and delete (click twice).
+- **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Nested lines go along, except finished, cancelled or moved to-dos. Undoing a moved item only restores the original line; the copy in the target note stays.
+- **Adding:** type at the bottom of a section and press `Enter`; `Shift+Enter` adds several lines. The icon on its left switches between to-do and memo. Text you haven't saved yet is saved when the popover closes; `Esc` discards it.
 
 ## Notes
 

@@ -1,0 +1,516 @@
+/* 색: 할 일 = 빈 동그라미, 한 일 = 초록, 메모 = 회색 */
+.journal,
+.journal-pop {
+  --journal-todo: #3b82f6;
+  --journal-done: #30a46c;
+  --journal-memo: var(--text-faint);
+}
+.journal {
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  font-size: var(--font-ui-small);
+}
+.journal.is-heatmap {
+  max-width: 760px;
+}
+/* 라이브 프리뷰: 블록 hover 시 생기는 아웃라인 제거 */
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.journal):hover,
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.journal) {
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* ───────── 헤더 */
+.journal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding-right: 26px; /* 라이브 프리뷰의 코드 보기 </> 버튼 자리 */
+}
+.journal-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.journal-title {
+  min-width: 92px;
+  text-align: center;
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+.journal.is-heatmap .journal-title {
+  min-width: 64px;
+}
+.journal-btn {
+  padding: 2px;
+  cursor: pointer;
+}
+.journal-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.journal .journal-today-btn {
+  height: 22px;
+  margin-left: 4px;
+  padding: 0 8px;
+  font-size: var(--font-ui-smaller);
+  background-color: var(--background-modifier-form-field);
+  cursor: pointer;
+}
+.journal .journal-today-btn:hover {
+  background-color: color-mix(in srgb, var(--background-modifier-form-field) 85%, black);
+}
+.journal-seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.journal .journal-seg .journal-seg-btn {
+  padding: 3px;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.journal .journal-seg .journal-seg-btn:hover {
+  color: var(--text-muted);
+}
+.journal .journal-seg .journal-seg-btn.is-active {
+  color: var(--text-normal);
+}
+.journal-seg-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ───────── 합계 */
+.journal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-bottom: 8px;
+  padding: 2px 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.journal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.journal-legend-count {
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.journal-dot {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.journal-dot.is-todo {
+  border: 1.5px solid var(--journal-todo);
+}
+.journal-dot.is-done {
+  background: var(--journal-done);
+}
+.journal-dot.is-memo {
+  background: var(--journal-memo);
+}
+
+/* ───────── 달력 */
+.journal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+.journal-dow {
+  padding-bottom: 2px;
+  text-align: center;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+.journal-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 44px;
+  padding: 4px 2px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.journal-cell.is-active {
+  background: var(--background-modifier-hover);
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+.journal-num {
+  line-height: 1.2;
+  color: var(--text-normal);
+  font-variant-numeric: tabular-nums;
+}
+.journal-cell.is-future .journal-num {
+  color: var(--text-faint);
+}
+.journal-dow.dow-0,
+.journal-cell.dow-0 .journal-num {
+  color: var(--color-red);
+}
+.journal-cell.is-today .journal-num {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--background-modifier-form-field);
+  color: var(--text-on-accent);
+}
+.theme-light .journal-cell.is-today .journal-num {
+  background: var(--interactive-accent);
+}
+.journal-dots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  max-width: 34px;
+}
+.journal-more {
+  font-size: 9px;
+  line-height: 6px;
+  color: var(--text-faint);
+}
+
+/* ───────── 히트맵 */
+.journal-heat-scroll {
+  position: relative; /* 오늘 칸 위치(offsetLeft)의 기준 */
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -3px;
+  padding: 3px; /* 칸 아웃라인이 가장자리에서 잘리지 않게 */
+}
+.journal-heat-scroll::-webkit-scrollbar {
+  display: none;
+}
+.journal-heat-grid {
+  display: grid;
+  grid-template-columns: auto;
+  grid-template-rows: auto repeat(7, 10px);
+  grid-auto-columns: 10px;
+  gap: 3px;
+  width: max-content;
+  user-select: none;
+}
+.journal-heat-month {
+  grid-row: 1;
+  width: 0; /* 글자 폭이 열 너비를 키우지 않게 */
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-faint);
+}
+.journal-heat-dow {
+  grid-column: 1;
+  align-self: center;
+  padding-right: 4px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-faint);
+}
+.journal-heat-cell {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text-normal) 8%, transparent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.journal-heat-cell.is-future {
+  opacity: 0.5;
+}
+.journal-heat-cell.is-lv {
+  background: color-mix(in srgb, #3b82f6 var(--journal-lv), transparent);
+}
+.journal-heat-cell.is-today {
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+.journal-heat-cell.is-active {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+/* ───────── 팝오버 */
+.journal-pop {
+  position: fixed;
+  z-index: var(--layer-popover, 30);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 16px));
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s, 0 4px 16px rgba(0, 0, 0, 0.18));
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+}
+.journal-pop-body {
+  min-height: 0;
+  max-height: 70vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.journal-sec {
+  padding: 8px;
+}
+.journal-sec + .journal-sec {
+  border-top: 1px solid var(--background-modifier-border);
+}
+.journal-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 22px;
+  margin-bottom: 2px;
+  padding-left: 6px;
+}
+.journal-sec-title {
+  flex: 1;
+  font-weight: var(--font-semibold);
+}
+.journal-sec-head .journal-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.journal-btn.is-hidden {
+  display: none;
+}
+
+/* 항목 */
+.journal-item {
+  padding-left: calc(var(--journal-depth) * 18px);
+  border-radius: var(--radius-s);
+}
+.journal-item.is-selected {
+  background: var(--background-modifier-hover);
+}
+.journal-row,
+.journal-add {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 6px;
+}
+.journal-pop .journal-check,
+.journal-mark,
+.journal-pop .journal-kind {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 6px 0;
+  padding: 0;
+}
+.journal-pop .journal-check {
+  position: relative;
+  border: 1.5px solid var(--journal-todo);
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: #fff;
+  cursor: pointer;
+}
+/* 누르는 영역만 넓힘 */
+.journal-pop .journal-check::before {
+  content: "";
+  position: absolute;
+  inset: -7px -5px;
+}
+.journal-pop .is-done .journal-check {
+  border-color: var(--journal-done);
+  background: var(--journal-done);
+}
+.journal-check svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3px;
+}
+.journal-mark {
+  color: var(--text-faint);
+}
+.journal-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.journal-text {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.journal-text.is-fixed {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  cursor: default;
+}
+.journal-text.is-heading {
+  font-weight: var(--font-semibold);
+}
+.journal-item.is-done .journal-text {
+  color: var(--text-muted);
+}
+.journal-item:is(.is-cancelled, .is-later, .is-up) .journal-text {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+.journal-pop :is(button, .journal-text):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+
+/* 고른 항목에 할 수 있는 일 */
+.journal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 6px 8px 30px;
+}
+.journal-pop .journal-actions .journal-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+.journal-pop .journal-actions .journal-action.is-danger {
+  border-color: var(--text-error);
+  color: var(--text-error);
+}
+.journal-pop .journal-actions .journal-action.is-cta {
+  border-color: transparent;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.journal-pop .journal-actions .journal-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.journal-action-icon {
+  display: inline-flex;
+  color: var(--text-muted);
+}
+.journal-action.is-danger .journal-action-icon {
+  color: inherit;
+}
+.journal-action-icon svg {
+  width: 12px;
+  height: 12px;
+}
+.journal-pop input.journal-picker {
+  flex: 1;
+  min-width: 120px;
+  max-width: 170px;
+  height: 24px;
+  padding: 0 6px;
+  font-size: var(--font-ui-smaller);
+}
+
+/* 입력칸 */
+.journal-pop .journal-kind {
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.journal-kind svg {
+  width: 14px;
+  height: 14px;
+}
+.journal-pop textarea.journal-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  max-height: 30vh;
+  margin: 0;
+  padding: 4px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+  font-size: inherit;
+  line-height: 20px;
+}
+
+@media (hover: hover) {
+  .journal-cell:hover {
+    background: var(--background-modifier-hover);
+  }
+  .journal-heat-cell:not(.is-active):hover {
+    outline: 1px solid var(--text-muted);
+    outline-offset: 1px;
+  }
+  .journal-item:not(.is-selected):has(.journal-text:not(.is-fixed)):hover {
+    background: var(--background-modifier-hover);
+  }
+  .journal-pop .journal-actions .journal-action:not(:disabled):hover {
+    border-color: var(--text-faint);
+  }
+}
+
+/* ───────── 모바일 앱: 터치하기 좋은 크기 */
+.is-mobile .journal {
+  max-width: none;
+  padding: 10px 8px;
+}
+.is-mobile .journal-btn,
+.is-mobile .journal .journal-seg .journal-seg-btn {
+  padding: 6px;
+}
+.is-mobile .journal-cell {
+  min-height: 48px;
+}
+.is-mobile .journal-text {
+  padding: 7px 0;
+}
+.is-mobile .journal-pop .journal-check,
+.is-mobile .journal-mark,
+.is-mobile .journal-pop .journal-kind {
+  margin: 9px 0;
+}
+.is-mobile .journal-pop .journal-actions .journal-action {
+  height: 34px;
+  padding: 0 10px;
+}
+.is-mobile .journal-pop :is(textarea.journal-input, input.journal-picker) {
+  font-size: 16px; /* iOS에서 입력할 때 화면이 확대되지 않게 */
+}
+.is-mobile .journal-pop textarea.journal-input {
+  padding: 7px 0;
+}
+.is-mobile .journal-pop input.journal-picker {
+  height: 34px;
+}

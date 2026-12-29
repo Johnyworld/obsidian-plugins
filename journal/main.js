@@ -1,0 +1,949 @@
+const { Plugin, MarkdownRenderChild, Notice, TFile, setIcon } = require("obsidian");
+
+// ─────────────────────────────── 상수
+const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
+const DOW_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+const VIEW_ALIAS = { calendar: "calendar", heatmap: "heatmap", 달력: "calendar", 히트맵: "heatmap" };
+const DEFAULT_FOLDER = "area/diary";
+const MAX_DOTS = 8; // 달력 한 칸에 보이는 점 수. 넘으면 +n
+const HEAT_MIN = 20; // 히트맵에서 가장 연한 색의 진하기(%)
+const STALE = "그 사이 문서가 바뀌어 고치지 못했어요. 다시 시도해 주세요.";
+
+// ─────────────────────────────── 문서 이름(키): "2026" | "2026-12" | "2026-12-01"
+const pad = (n) => String(n).padStart(2, "0");
+const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`; // m: 0-based
+const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
+const todayKey = () => dateKey(new Date());
+const rankOf = (key) => ({ 10: 0, 7: 1, 4: 2 })[key.length]; // 일 0 < 월 1 < 연 2
+function validKey(key) {
+  const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(key);
+  if (!m) return false;
+  if (!m[2]) return true;
+  const d = new Date(+m[1], +m[2] - 1, +(m[3] ?? 1));
+  return d.getMonth() === +m[2] - 1 && d.getDate() === +(m[3] ?? 1);
+}
+function labelOf(key, long) {
+  const [y, m, d] = key.split("-").map(Number);
+  if (!m) return `${y}년`;
+  if (!d) return long ? `${y}년 ${m}월` : `${m}월`;
+  return `${long ? `${y}년 ` : ""}${m}월 ${d}일 (${DOW_NAMES[new Date(y, m - 1, d).getDay()]})`;
+}
+
+// ─────────────────────────────── 문서 읽기
+//   - 메모
+//   - [ ] 할 일            todo
+//   - [x] 한 일            done
+//   - [ ] ~~취소~~         cancelled
+//   - [ ] → ~~미룬 일~~    later   (다른 날짜·월·연도로)
+//   - [ ] ← ~~올린 일~~    up      (일 → 월·연, 월 → 연)
+// 목록이 아닌 줄(제목·문단)은 text 로 보여주고, 코드 블록은 고치지 못하게 둠(fixed)
+const BULLET_RE = /^(\s*)([-*+]|\d+[.)])(?:\s+(.*))?$/;
+const TASK_RE = /^\[(.)\](?:\s+(.*))?$/;
+const STRUCK_RE = /^(?:([→←])\s*)?~~((?:(?!~~).)+)~~$/;
+const widthOf = (ws) => ws.replace(/\t/g, "    ").length;
+
+function parseDoc(text) {
+  const lines = text.split("\n");
+  const items = [];
+  let i = 0;
+  if (/^---\s*$/.test(lines[0])) {
+    const end = lines.findIndex((l, n) => n > 0 && /^---\s*$/.test(l));
+    if (end > 0) i = end + 1; // 속성(frontmatter)
+  }
+  let fence = null;
+  for (; i < lines.length; i++) {
+    const raw = lines[i];
+    const line = raw.trimEnd();
+    if (!line) continue;
+    const ws = /^\s*/.exec(line)[0];
+    const item = { line: i, raw, ws, indent: widthOf(ws), marker: "", kind: "text", state: null, text: line.trim() };
+    const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence || f) {
+      if (!fence) fence = f;
+      else if (f && f[0] === fence[0] && f.length >= fence.length && line.trim() === f) fence = null;
+      items.push({ ...item, fixed: true });
+      continue;
+    }
+    const b = BULLET_RE.exec(line);
+    if (b) {
+      item.marker = b[2];
+      item.kind = "memo";
+      item.text = b[3] ?? "";
+      const t = TASK_RE.exec(item.text);
+      if (t) {
+        item.kind = "task";
+        item.text = t[2] ?? "";
+        item.state = /x/i.test(t[1]) ? "done" : "todo";
+        const s = item.state === "todo" && STRUCK_RE.exec(item.text);
+        if (s) {
+          item.state = s[1] === "→" ? "later" : s[1] === "←" ? "up" : "cancelled";
+          item.text = s[2];
+        }
+      }
+    }
+    items.push(item);
+  }
+  return items;
+}
+
+function countItems(items) {
+  const n = { todo: 0, done: 0, memo: 0 };
+  for (const it of items) {
+    if (!it.text) continue;
+    if (it.kind === "task") {
+      if (it.state in n) n[it.state]++;
+    } else if (!it.fixed && !(it.kind === "text" && /^(#{1,6}\s|[-*_]{3,}$)/.test(it.text))) n.memo++;
+  }
+  return n;
+}
+
+// ─────────────────────────────── 문서 고치기 (모두 text → 새 text, 줄을 못 찾으면 null)
+const ARROW = { cancelled: "", later: "→ ", up: "← " };
+function lineOf(it, state, text) {
+  const cr = it.raw.endsWith("\r") ? "\r" : "";
+  const head = it.marker ? `${it.ws}${it.marker} ` : it.ws;
+  if (!state) return head + text + cr;
+  // 안쪽에 있던 ~~ 는 취소선이 끊기지 않게 뺌
+  const body = state in ARROW ? `${ARROW[state]}~~${text.replace(/~~/g, "")}~~` : text;
+  return `${head}[${state === "done" ? "x" : " "}] ${body}${cr}`;
+}
+
+// 화면에 그릴 때의 줄을 지금 문서에서 찾음: 같은 자리 → 없으면 똑같은 줄이 하나뿐일 때 그 줄
+function locate(text, item) {
+  const items = parseDoc(text);
+  let at = items.findIndex((x) => x.line === item.line && x.raw === item.raw);
+  if (at < 0) {
+    const same = items.flatMap((x, i) => (x.raw === item.raw ? [i] : []));
+    if (same.length !== 1) return null;
+    at = same[0];
+  }
+  let end = at + 1;
+  while (end < items.length && items[end].indent > items[at].indent) end++;
+  return { it: items[at], subs: items.slice(at + 1, end) };
+}
+
+function replaceLines(text, changes) {
+  const lines = text.split("\n");
+  for (const [n, s] of changes) lines[n] = s;
+  return lines.join("\n");
+}
+
+// 상태 바꾸기. 취소·이동은 아직 안 한 하위 할 일도 함께, 되돌리기는 같은 표시였던 하위 할 일도 함께
+function setState(text, item, state) {
+  const f = locate(text, item);
+  if (!f) return null;
+  const from = f.it.state;
+  const together = state in ARROW ? "todo" : from in ARROW ? from : null;
+  const changes = [[f.it.line, lineOf(f.it, state, f.it.text)]];
+  for (const s of f.subs)
+    if (s.kind === "task" && s.text && s.state === together) changes.push([s.line, lineOf(s, state, s.text)]);
+  return replaceLines(text, changes);
+}
+
+function setText(text, item, value) {
+  const f = locate(text, item);
+  return f && replaceLines(text, [[f.it.line, lineOf(f.it, f.it.state, value)]]);
+}
+
+function memoToTask(text, item) {
+  const f = locate(text, item);
+  return f && replaceLines(text, [[f.it.line, lineOf(f.it, "todo", f.it.text)]]);
+}
+
+function removeItem(text, item) {
+  const f = locate(text, item);
+  if (!f) return null;
+  const lines = text.split("\n");
+  const last = f.subs.length ? f.subs[f.subs.length - 1].line : f.it.line;
+  lines.splice(f.it.line, last - f.it.line + 1);
+  return lines.join("\n");
+}
+
+// 옮길 줄들: 할 일과 그 아래 줄. 이미 끝냈거나 취소·이동한 하위 할 일은 원래 문서에만 남김
+function linesToMove(text, item) {
+  const f = locate(text, item);
+  if (!f) return null;
+  const out = [`- [ ] ${f.it.text}`];
+  let skip = Infinity;
+  for (const s of f.subs) {
+    if (s.indent > skip) continue;
+    skip = Infinity;
+    if (s.kind === "task" && s.state !== "todo") {
+      skip = s.indent;
+      continue;
+    }
+    const raw = s.raw.trimEnd();
+    out.push(raw.startsWith(f.it.ws) ? raw.slice(f.it.ws.length) : raw);
+  }
+  return out;
+}
+
+function appendLines(text, add) {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const body = text.trimEnd();
+  return (body ? body + eol : "") + add.join(eol) + eol;
+}
+
+// 입력칸 글 → 줄. `- `, `- [ ] `, `[ ] ` 로 시작하게 적으면 고른 종류 대신 그대로 따름
+function linesFromInput(value, kind) {
+  return value
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      if (/^[-*+]\s+\S/.test(l)) return l;
+      const t = /^\[([ xX]?)\]\s+(.+)$/.exec(l);
+      if (t) return `- [${t[1].trim() ? "x" : " "}] ${t[2]}`;
+      return kind === "task" ? `- [ ] ${l}` : `- ${l}`;
+    });
+}
+
+// ─────────────────────────────── 블록 설정
+//   folder: area/diary
+//   week-start: 일
+//   view: heatmap
+function parseSource(source) {
+  const cfg = { folder: DEFAULT_FOLDER, weekStart: 1, view: "calendar" };
+  for (const line of source.split("\n")) {
+    const m = /^\s*(folder|week-start|view)\s*:\s*(.+?)\s*$/i.exec(line);
+    if (!m) continue;
+    const v = m[2];
+    if (m[1].toLowerCase() === "folder") cfg.folder = v.split("/").filter(Boolean).join("/") || DEFAULT_FOLDER;
+    else if (m[1].toLowerCase() === "view") cfg.view = VIEW_ALIAS[v.toLowerCase()] ?? cfg.view;
+    else cfg.weekStart = DOW[v.toLowerCase()] ?? cfg.weekStart;
+  }
+  return cfg;
+}
+
+// 고른 보기를 블록에 저장. 다른 줄은 그대로 둠
+async function saveView(plugin, el, ctx, view) {
+  const sec = ctx.getSectionInfo(el);
+  const file = plugin.app.vault.getAbstractFileByPath(ctx.sourcePath);
+  if (!sec || !(file instanceof TFile)) return;
+  await plugin.app.vault.process(file, (text) => {
+    const lines = text.split("\n");
+    const fence = /^\s*(`{3,}|~{3,})\s*journal\b/.exec(lines[sec.lineStart] ?? "")?.[1];
+    if (!fence) return text;
+    const end = lines.findIndex((l, i) => i > sec.lineStart && l.trim().startsWith(fence) && /^(`+|~+)$/.test(l.trim()));
+    if (end < 0) return text;
+    const body = lines.slice(sec.lineStart + 1, end).filter((l) => !/^\s*view\s*:/i.test(l));
+    if (view !== "calendar") body.push(`view: ${view}`);
+    lines.splice(sec.lineStart + 1, end - sec.lineStart - 1, ...body);
+    return lines.join("\n");
+  });
+}
+
+// ─────────────────────────────── 문서 저장소 (읽은 내용 기억 + 순서대로 쓰기)
+class Store {
+  constructor(app) {
+    this.app = app;
+    this.cache = new Map(); // path → { mtime, items }
+    this.gen = 0; // 읽는 도중 파일이 바뀌었는지 확인용
+    this.queue = Promise.resolve();
+  }
+  path(folder, key) {
+    return `${folder}/${key}.md`;
+  }
+  file(folder, key) {
+    const f = this.app.vault.getAbstractFileByPath(this.path(folder, key));
+    return f instanceof TFile ? f : null;
+  }
+  forget(path) {
+    this.gen++;
+    this.cache.delete(path);
+  }
+  async load(folder, key) {
+    const file = this.file(folder, key);
+    if (!file) return [];
+    const hit = this.cache.get(file.path);
+    if (hit && hit.mtime === file.stat.mtime) return hit.items;
+    const { gen } = this;
+    const { mtime } = file.stat;
+    const items = parseDoc(await this.app.vault.cachedRead(file));
+    if (gen === this.gen) this.cache.set(file.path, { mtime, items });
+    return items;
+  }
+  // prefix("2026" 또는 "2026-12")에 드는 일 문서들 → Map(키 → 개수)
+  async counts(folder, prefix) {
+    const dir = this.app.vault.getAbstractFileByPath(folder);
+    const keys = (dir?.children ?? [])
+      .filter((f) => f instanceof TFile && f.extension === "md" && f.basename.length === 10)
+      .map((f) => f.basename)
+      .filter((k) => k.startsWith(`${prefix}-`) && validKey(k));
+    return new Map(await Promise.all(keys.map(async (k) => [k, countItems(await this.load(folder, k))])));
+  }
+
+  // 쓰기는 한 번에 하나씩. 실패하면 알리고 false
+  run(fn) {
+    const job = this.queue.then(fn).then(
+      () => true,
+      (e) => {
+        console.error("[journal]", e);
+        new Notice(e?.message || "저장하지 못했어요.");
+        return false;
+      }
+    );
+    this.queue = job;
+    return job;
+  }
+  async edit(folder, key, fn) {
+    const file = this.file(folder, key);
+    if (!file) throw new Error(STALE);
+    let ok = false;
+    await this.app.vault.process(file, (text) => {
+      const next = fn(text);
+      ok = next != null;
+      return next ?? text;
+    });
+    this.forget(file.path);
+    if (!ok) throw new Error(STALE);
+  }
+  async append(folder, key, lines) {
+    const { vault } = this.app;
+    const file = this.file(folder, key);
+    if (file) return this.edit(folder, key, (text) => appendLines(text, lines));
+    if (!(await vault.adapter.exists(folder))) await vault.createFolder(folder);
+    await vault.create(this.path(folder, key), appendLines("", lines));
+    this.forget(this.path(folder, key));
+  }
+  // 새 문서에 먼저 적고 나서 원래 줄에 표시 (중간에 실패해도 내용이 사라지지 않게)
+  async move(folder, from, item, to) {
+    const file = this.file(folder, from);
+    const lines = file && linesToMove(await this.app.vault.read(file), item);
+    if (!lines) throw new Error(STALE);
+    await this.append(folder, to, lines);
+    const state = rankOf(to) > rankOf(from) ? "up" : "later";
+    try {
+      await this.edit(folder, from, (text) => setState(text, item, state));
+    } catch (e) {
+      console.error("[journal]", e);
+      throw new Error(`${labelOf(to, true)}에 적었지만, 원래 항목에는 표시하지 못했어요.`);
+    }
+  }
+}
+
+// ─────────────────────────────── 글자 꾸미기: 링크, 굵게, 취소선, 코드
+const INLINE_RE =
+  /!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|!?\[([^\]]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|(https?:\/\/[^\s<>]+)/g;
+function renderInline(app, el, text, sourcePath) {
+  let at = 0;
+  for (const m of text.matchAll(INLINE_RE)) {
+    if (m.index > at) el.appendText(text.slice(at, m.index));
+    at = m.index + m[0].length;
+    const url = m[4] ?? m[8];
+    if (m[1] || (url && !/^[a-z][a-z0-9+.-]*:/i.test(url))) {
+      let link = m[1] ?? url;
+      if (!m[1]) {
+        try {
+          link = decodeURIComponent(url);
+        } catch {} // 잘못된 % 표기는 적힌 그대로
+      }
+      const a = el.createEl("a", { cls: "internal-link", text: m[2] ?? m[3] ?? link });
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        closePopover();
+        app.workspace.openLinkText(link, sourcePath, e.metaKey || e.ctrlKey);
+      });
+    } else if (url && /^(https?|obsidian|mailto):/i.test(url)) {
+      el.createEl("a", { cls: "external-link", text: m[3] ?? url, attr: { href: url, target: "_blank", rel: "noopener" } });
+    } else if (m[5]) el.createEl("strong", { text: m[5] });
+    else if (m[6]) el.createEl("s", { text: m[6] });
+    else if (m[7]) el.createEl("code", { text: m[7] });
+    else el.appendText(m[0]);
+  }
+  if (at < text.length) el.appendText(text.slice(at));
+}
+
+// ─────────────────────────────── 열린 팝오버 (한 번에 하나) / 블록 상태 (다시 그려져도 보던 달 유지)
+let pop = null;
+function closePopover() {
+  pop?.close();
+}
+const viewState = new Map(); // `${path}:${lineStart}` → { y, m }
+let addKind = "task"; // 새로 적을 종류: 마지막에 고른 것을 기억
+
+// ─────────────────────────────── 달력·히트맵
+function render(plugin, el, source, ctx) {
+  const { store } = plugin;
+  const cfg = parseSource(source);
+  const info = ctx.getSectionInfo(el);
+  const sKey = `${ctx.sourcePath}:${info ? info.lineStart : "?"}`;
+  const now = new Date();
+  const state = viewState.get(sKey) ?? { y: now.getFullYear(), m: now.getMonth() };
+  viewState.set(sKey, state);
+
+  const root = el.createDiv({ cls: "journal" });
+  // 라이브 프리뷰에서 클릭 시 소스 편집으로 전환되지 않도록
+  root.addEventListener("mousedown", (e) => e.stopPropagation());
+  root.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const cell = e.target.closest?.("[data-k]");
+    if (!cell) return;
+    const same = pop?.owner === root && pop.key === cell.dataset.k;
+    closePopover();
+    if (!same) openPopover(plugin, cfg.folder, root, cell.dataset.k, cell.getBoundingClientRect());
+  });
+  // 누르는 도중에 칸을 새로 그리면 클릭이 사라지므로, 손을 뗀 뒤에 그림
+  let pressed = false;
+  let waiting = false;
+  root.addEventListener("pointerdown", () => {
+    pressed = true;
+    const up = () => {
+      document.removeEventListener("pointerup", up, true);
+      document.removeEventListener("pointercancel", up, true);
+      setTimeout(() => {
+        pressed = false;
+        if (waiting) draw();
+      }, 50);
+    };
+    document.addEventListener("pointerup", up, true);
+    document.addEventListener("pointercancel", up, true);
+  });
+
+  let turn = 0;
+  async function draw() {
+    const mine = ++turn;
+    const heat = cfg.view === "heatmap";
+    const counts = await store.counts(cfg.folder, heat ? `${state.y}` : `${state.y}-${pad(state.m + 1)}`);
+    if (mine !== turn) return;
+    waiting = pressed;
+    if (!pressed) paint(counts);
+  }
+
+  function paint(counts) {
+    const heat = cfg.view === "heatmap";
+    const scrollX = state.scrollFor === state.y ? root.querySelector(".journal-heat-scroll")?.scrollLeft : null;
+    root.empty();
+    root.toggleClass("is-heatmap", heat);
+    drawHead(heat);
+    drawLegend(counts);
+    if (heat) drawHeatmap(counts, scrollX);
+    else drawCalendar(counts);
+    markActive(root);
+  }
+
+  function drawHead(heat) {
+    const { y, m } = state;
+    const head = root.createDiv({ cls: "journal-head" });
+    const nav = head.createDiv({ cls: "journal-nav" });
+    const go = (icon, label, step) => {
+      const b = nav.createEl("button", { cls: "journal-btn clickable-icon", attr: { "aria-label": label } });
+      setIcon(b, icon);
+      b.addEventListener("click", () => {
+        closePopover();
+        const d = heat ? new Date(state.y + step, state.m, 1) : new Date(state.y, state.m + step, 1);
+        state.y = d.getFullYear();
+        state.m = d.getMonth();
+        draw();
+      });
+    };
+    go("chevron-left", heat ? "이전 해" : "이전 달", -1);
+    nav.createSpan({ cls: "journal-title", text: heat ? `${y}년` : `${y}년 ${m + 1}월` });
+    go("chevron-right", heat ? "다음 해" : "다음 달", 1);
+    const t = new Date();
+    if (y !== t.getFullYear() || (!heat && m !== t.getMonth())) {
+      const b = nav.createEl("button", { cls: "journal-today-btn", text: "오늘" });
+      b.addEventListener("click", () => {
+        closePopover();
+        state.y = t.getFullYear();
+        state.m = t.getMonth();
+        draw();
+      });
+    }
+    const seg = head.createDiv({ cls: "journal-seg" });
+    for (const [v, icon, label] of [
+      ["calendar", "calendar-days", "달력"],
+      ["heatmap", "layout-grid", "히트맵"],
+    ]) {
+      const on = cfg.view === v;
+      const b = seg.createEl("button", {
+        cls: "journal-seg-btn clickable-icon",
+        attr: { "aria-label": label, "aria-pressed": String(on) },
+      });
+      setIcon(b, icon);
+      b.toggleClass("is-active", on);
+      b.addEventListener("click", () => {
+        if (on) return;
+        closePopover();
+        cfg.view = v;
+        draw();
+        store.run(() => saveView(plugin, el, ctx, v));
+      });
+    }
+  }
+
+  // 보고 있는 기간의 합계 (점 모양 설명을 겸함)
+  function drawLegend(counts) {
+    const sum = { todo: 0, done: 0, memo: 0 };
+    for (const c of counts.values()) for (const k in sum) sum[k] += c[k];
+    const lg = root.createDiv({ cls: "journal-legend" });
+    for (const [k, name] of [["todo", "할 일"], ["done", "한 일"], ["memo", "메모"]]) {
+      const it = lg.createSpan({ cls: "journal-legend-item" });
+      it.createSpan({ cls: `journal-dot is-${k}` });
+      it.createSpan({ text: name });
+      it.createSpan({ cls: "journal-legend-count", text: String(sum[k]) });
+    }
+  }
+
+  const describe = (k, c) =>
+    [labelOf(k), c?.todo && `할 일 ${c.todo}`, c?.done && `한 일 ${c.done}`, c?.memo && `메모 ${c.memo}`]
+      .filter(Boolean)
+      .join(" · ");
+
+  function drawCalendar(counts) {
+    const { y, m } = state;
+    const grid = root.createDiv({ cls: "journal-grid" });
+    for (let i = 0; i < 7; i++) {
+      const dow = (cfg.weekStart + i) % 7;
+      grid.createDiv({ cls: `journal-dow dow-${dow}`, text: DOW_NAMES[dow] });
+    }
+    const lead = (new Date(y, m, 1).getDay() - cfg.weekStart + 7) % 7;
+    for (let i = 0; i < lead; i++) grid.createDiv();
+    const tKey = todayKey();
+    const last = new Date(y, m + 1, 0).getDate();
+    for (let d = 1; d <= last; d++) {
+      const k = keyOf(y, m, d);
+      const c = counts.get(k);
+      const cell = grid.createDiv({
+        cls: `journal-cell dow-${new Date(y, m, d).getDay()}`,
+        attr: { "data-k": k, "aria-label": describe(k, c) },
+      });
+      cell.toggleClass("is-today", k === tKey);
+      cell.toggleClass("is-future", k > tKey);
+      cell.createDiv({ cls: "journal-num", text: String(d) });
+      const dots = cell.createDiv({ cls: "journal-dots" });
+      const all = c ? ["todo", "done", "memo"].flatMap((s) => Array(c[s]).fill(s)) : [];
+      const shown = all.length > MAX_DOTS ? all.slice(0, MAX_DOTS - 1) : all;
+      for (const s of shown) dots.createSpan({ cls: `journal-dot is-${s}` });
+      if (all.length > shown.length) dots.createSpan({ cls: "journal-more", text: `+${all.length - shown.length}` });
+    }
+  }
+
+  // 한 해: 한 열 = 한 주. 그날 적은 것(할 일 + 한 일 + 메모)이 많을수록 진하게
+  function drawHeatmap(counts, scrollX) {
+    const { y } = state;
+    const scroll = root.createDiv({ cls: "journal-heat-scroll" });
+    const grid = scroll.createDiv({ cls: "journal-heat-grid" });
+    for (let r = 0; r < 7; r++) {
+      const dow = (cfg.weekStart + r) % 7;
+      grid.createDiv({ cls: "journal-heat-dow", text: dow % 2 ? DOW_NAMES[dow] : "" }).style.gridRow = String(r + 2);
+    }
+    const total = (c) => (c ? c.todo + c.done + c.memo : 0);
+    const max = Math.max(1, ...[...counts.values()].map(total));
+    const lead = (new Date(y, 0, 1).getDay() - cfg.weekStart + 7) % 7;
+    const tKey = todayKey();
+    let todayCell = null;
+    for (let i = 0; ; i++) {
+      const d = new Date(y, 0, 1 + i);
+      if (d.getFullYear() !== y) break;
+      const col = String(Math.floor((lead + i) / 7) + 2);
+      if (d.getDate() === 1) grid.createDiv({ cls: "journal-heat-month", text: `${d.getMonth() + 1}월` }).style.gridColumn = col;
+      const k = dateKey(d);
+      const n = total(counts.get(k));
+      const cell = grid.createDiv({
+        cls: "journal-heat-cell",
+        attr: { "data-k": k, "aria-label": describe(k, counts.get(k)) },
+      });
+      cell.style.gridColumn = col;
+      cell.style.gridRow = String(((lead + i) % 7) + 2);
+      if (n) {
+        const pct = max === 1 ? 100 : HEAT_MIN + ((n - 1) / (max - 1)) * (100 - HEAT_MIN);
+        cell.addClass("is-lv");
+        cell.style.setProperty("--journal-lv", `${Math.round(pct)}%`);
+      } else if (k > tKey) cell.addClass("is-future");
+      if (k === tKey) (todayCell = cell).addClass("is-today");
+    }
+    // 폭이 모자라면 옆으로 스크롤: 올해는 오늘이 보이게 열고, 그 뒤로는 보던 자리를 유지
+    state.scrollFor = y;
+    const place = () => {
+      if (scrollX != null) scroll.scrollLeft = scrollX;
+      else if (todayCell) scroll.scrollLeft = todayCell.offsetLeft - scroll.clientWidth / 2;
+    };
+    if (scroll.isConnected) place();
+    else requestAnimationFrame(place);
+  }
+
+  const view = { folder: cfg.folder, draw };
+  const child = new MarkdownRenderChild(root);
+  child.onload = () => plugin.views.add(view);
+  child.onunload = () => {
+    plugin.views.delete(view);
+    if (pop?.owner === root) closePopover();
+  };
+  ctx.addChild(child);
+  paint(new Map()); // 읽는 동안 높이가 튀지 않게 빈 달력부터
+  return draw();
+}
+
+function markActive(root) {
+  const k = pop?.owner === root ? pop.key : null;
+  root.querySelectorAll("[data-k]").forEach((c) => c.toggleClass("is-active", c.dataset.k === k));
+}
+
+// ─────────────────────────────── 팝오버: 일 → 월 → 연
+// 항목 하나에 할 수 있는 일. mode 가 있으면 바로 하지 않고 그 자리에서 입력을 더 받음
+function actionsFor(key, it) {
+  if (it.fixed) return [];
+  const edit = { icon: "pencil", label: "수정", mode: "edit" };
+  const del = { icon: "trash-2", label: "삭제", mode: "delete" };
+  if (it.kind === "memo") return [{ icon: "check-square", label: "할 일로 바꾸기", act: "task" }, edit, del];
+  if (it.kind === "text") return [edit, del];
+  if (!it.text) return [edit, del];
+  if (it.state === "done") return [{ icon: "undo-2", label: "할 일로", state: "todo" }, edit, del];
+  if (it.state !== "todo") return [{ icon: "undo-2", label: "할 일로 되돌리기", state: "todo" }, del];
+  const [y, m] = key.split("-");
+  const toMonth = { icon: "arrow-left", label: `${labelOf(`${y}-${m}`, true)} 할 일로`, to: `${y}-${m}` };
+  const toYear = { icon: "arrow-left", label: `${y}년 할 일로`, to: y };
+  const pick = (mode, label) => ({ icon: "arrow-right", label, mode });
+  const moves = [
+    [toMonth, toYear, pick("date", "날짜로 미루기")],
+    [pick("date", "날짜 지정"), pick("month", "다른 월로"), toYear],
+    [pick("date", "날짜 지정"), pick("month", "월 지정"), pick("year", "다른 연도로")],
+  ][rankOf(key)];
+  return [
+    { icon: "check", label: "완료", state: "done" },
+    ...moves,
+    { icon: "x", label: "취소", state: "cancelled" },
+    edit,
+    del,
+  ];
+}
+
+// 날짜·월·연 입력칸의 처음 값
+function suggestTarget(key, mode) {
+  const [y, m, d] = key.split("-").map(Number);
+  const t = todayKey();
+  if (mode === "year") return String(y + 1);
+  if (mode === "month") {
+    if (m) return dateKey(new Date(y, m, 1)).slice(0, 7);
+    return t.startsWith(key) ? t.slice(0, 7) : `${key}-01`;
+  }
+  if (d) return dateKey(new Date(y, m - 1, d + 1));
+  return t.startsWith(key) ? t : m ? `${key}-01` : `${key}-01-01`;
+}
+
+async function openPopover(plugin, folder, owner, dayKey, rect) {
+  const { app, store } = plugin;
+  const keys = [dayKey, dayKey.slice(0, 7), dayKey.slice(0, 4)];
+  const el = createDiv({ cls: "journal-pop", attr: { role: "dialog", "aria-label": labelOf(dayKey, true) } });
+  el.addEventListener("mousedown", (e) => e.stopPropagation());
+  el.addEventListener("click", (e) => e.stopPropagation());
+
+  let sel = null; // 고른 항목 { key, line, raw, mode }
+  let editor = null; // 수정 중인 입력칸 { commit }
+  let closed = false;
+  const isSel = (key, it) => sel?.key === key && sel.line === it.line && sel.raw === it.raw;
+  const select = (next) => {
+    sel = next;
+    editor = null;
+    sections.forEach((s) => s.draw());
+  };
+  const run = (fn) => {
+    select(null);
+    return store.run(fn).then((ok) => {
+      plugin.refresh();
+      return ok;
+    });
+  };
+  const moveTo = (key, it, to) =>
+    run(() => store.move(folder, key, it, to)).then((ok) => ok && new Notice(`${labelOf(to, true)}${to.length === 4 ? "으로" : "로"} 옮겼어요.`));
+
+  const body = el.createDiv({ cls: "journal-pop-body" });
+  const sections = keys.map((key, i) => makeSection(key, i === 0));
+
+  function makeSection(key, first) {
+    const sec = body.createDiv({ cls: "journal-sec" });
+    const head = sec.createDiv({ cls: "journal-sec-head" });
+    head.createSpan({ cls: "journal-sec-title", text: labelOf(key) });
+    const open = head.createEl("button", { cls: "journal-btn clickable-icon", attr: { "aria-label": "문서 열기" } });
+    setIcon(open, "file-text");
+    open.addEventListener("click", (e) => {
+      closePopover();
+      app.workspace.openLinkText(store.path(folder, key), "", e.metaKey || e.ctrlKey);
+    });
+    if (first) {
+      const x = head.createEl("button", { cls: "journal-btn clickable-icon", attr: { "aria-label": "닫기" } });
+      setIcon(x, "x");
+      x.addEventListener("click", closePopover);
+    }
+    const list = sec.createDiv({ cls: "journal-list" });
+
+    // ── 새로 적기
+    const add = sec.createDiv({ cls: "journal-add" });
+    const kind = add.createEl("button", { cls: "journal-kind clickable-icon" });
+    const input = add.createEl("textarea", { cls: "journal-input", attr: { rows: "1", enterkeyhint: "done" } });
+    const showKind = () => {
+      const task = addKind === "task";
+      kind.empty();
+      setIcon(kind, task ? "check-square" : "minus");
+      kind.setAttribute("aria-label", task ? "할 일로 적기 (누르면 메모로)" : "메모로 적기 (누르면 할 일로)");
+      input.placeholder = task ? "할 일 추가" : "메모 추가";
+      input.setAttribute("aria-label", `${labelOf(key)} ${input.placeholder}`);
+    };
+    showKind();
+    kind.addEventListener("click", () => {
+      addKind = addKind === "task" ? "memo" : "task";
+      sections.forEach((s) => s.showKind());
+      input.focus();
+    });
+    const submit = async () => {
+      const value = input.value;
+      const lines = linesFromInput(value, addKind);
+      if (!lines.length) return;
+      input.value = "";
+      fit(input);
+      const ok = await store.run(() => store.append(folder, key, lines));
+      if (!ok && !input.value) input.value = value; // 저장 못 한 글은 되돌려 놓음
+      plugin.refresh();
+    };
+    input.addEventListener("input", () => fit(input));
+    onEnter(input, submit);
+
+    let items = [];
+    const self = {
+      input,
+      submit,
+      showKind,
+      load: async () => void (items = await store.load(folder, key)),
+      draw: () => {
+        open.toggleClass("is-hidden", !store.file(folder, key));
+        list.empty();
+        const levels = []; // 들여쓰기 → 단계
+        for (const it of items) {
+          while (levels.length && levels[levels.length - 1] >= it.indent) levels.pop();
+          const depth = levels.length;
+          levels.push(it.indent);
+          if (it.text) drawItem(list, key, it, depth);
+        }
+      },
+    };
+    return self;
+  }
+
+  function drawItem(list, key, it, depth) {
+    const on = isSel(key, it);
+    const wrap = list.createDiv({ cls: `journal-item is-${it.state ?? it.kind}` });
+    wrap.toggleClass("is-selected", on);
+    wrap.style.setProperty("--journal-depth", String(Math.min(depth, 5)));
+    const row = wrap.createDiv({ cls: "journal-row" });
+    const heading = it.kind === "text" && /^#{1,6}\s+(.*)$/.exec(it.text);
+
+    if (it.state === "todo" || it.state === "done") {
+      const done = it.state === "done";
+      const c = row.createEl("button", {
+        cls: "journal-check",
+        attr: { role: "checkbox", "aria-checked": String(done), "aria-label": it.text },
+      });
+      if (done) setIcon(c, "check");
+      c.addEventListener("click", () => run(() => store.edit(folder, key, (t) => setState(t, it, done ? "todo" : "done"))));
+    } else if (it.kind !== "text") {
+      const mark = row.createSpan({ cls: "journal-mark" });
+      if (it.kind === "memo") mark.createSpan({ cls: "journal-dot is-memo" });
+      else setIcon(mark, { cancelled: "x", later: "arrow-right", up: "arrow-left" }[it.state]);
+    }
+
+    if (on && sel.mode === "edit") return drawEditor(row, key, it);
+
+    const text = row.createDiv({ cls: "journal-text" });
+    if (heading) text.addClass("is-heading");
+    renderInline(app, text, heading ? heading[1] : it.text, store.path(folder, key));
+    const actions = actionsFor(key, it);
+    if (!actions.length) return text.addClass("is-fixed");
+    text.setAttrs({ role: "button", tabindex: "0", "aria-expanded": String(on) });
+    const toggle = () => select(on ? null : { key, line: it.line, raw: it.raw, mode: null });
+    text.addEventListener("click", (e) => {
+      if (!e.target.closest?.("a")) toggle();
+    });
+    text.addEventListener("keydown", (e) => {
+      if (e.target !== text || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      toggle();
+    });
+    if (!on) return;
+
+    const box = wrap.createDiv({ cls: "journal-actions" });
+    if (sel.mode && sel.mode !== "delete") return drawPicker(box, key, it, sel.mode);
+    for (const a of actions) {
+      const sure = a.mode === "delete" && sel.mode === "delete";
+      const b = box.createEl("button", { cls: "journal-action" });
+      setIcon(b.createSpan({ cls: "journal-action-icon" }), a.icon);
+      b.createSpan({ text: sure ? "한 번 더 누르면 삭제" : a.label });
+      b.toggleClass("is-danger", sure);
+      b.addEventListener("click", () => {
+        const { state, to, act, mode } = a;
+        if (sure) run(() => store.edit(folder, key, (t) => removeItem(t, it)));
+        else if (mode) select({ ...sel, mode });
+        else if (to) moveTo(key, it, to);
+        else if (act === "task") run(() => store.edit(folder, key, (t) => memoToTask(t, it)));
+        else {
+          const moved = it.state === "later" || it.state === "up";
+          run(() => store.edit(folder, key, (t) => setState(t, it, state))).then(
+            (ok) => ok && moved && new Notice("되돌렸어요. 옮겨 간 문서의 항목은 그대로 있어요.")
+          );
+        }
+      });
+    }
+  }
+
+  function drawEditor(row, key, it) {
+    const input = row.createEl("textarea", { cls: "journal-input", attr: { rows: "1", "aria-label": "수정" } });
+    input.value = it.text;
+    const commit = () => {
+      const value = input.value.replace(/\s*\n\s*/g, " ").trim();
+      if (!value || value === it.text) return select(null);
+      return run(() => store.edit(folder, key, (t) => setText(t, it, value)));
+    };
+    editor = { commit };
+    input.addEventListener("input", () => fit(input));
+    onEnter(input, commit);
+    fit(input);
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  function drawPicker(box, key, it, mode) {
+    const input = box.createEl("input", {
+      cls: "journal-picker",
+      attr: { type: mode === "year" ? "number" : mode, "aria-label": { date: "날짜", month: "월", year: "연도" }[mode] },
+    });
+    input.value = suggestTarget(key, mode);
+    const ok = box.createEl("button", { cls: "journal-action is-cta", text: "보내기" });
+    const back = box.createEl("button", { cls: "journal-action", text: "뒤로" });
+    const len = { date: 10, month: 7, year: 4 }[mode];
+    const valid = () => input.value.length === len && validKey(input.value) && input.value !== key;
+    const check = () => (ok.disabled = !valid());
+    const submit = () => valid() && moveTo(key, it, input.value);
+    input.addEventListener("input", check);
+    onEnter(input, submit);
+    ok.addEventListener("click", submit);
+    back.addEventListener("click", () => select({ ...sel, mode: null }));
+    check();
+    input.focus();
+  }
+
+  // ── 위치: 칸 아래, 화면 밖이면 위로 / 좌우는 화면 안으로. 키보드가 올라오면 보이는 영역 안으로
+  const vv = window.visualViewport;
+  let above = null; // 열 때 정한 방향을 유지
+  const place = () => {
+    const vh = Math.min(window.innerHeight, vv?.height ?? Infinity);
+    el.style.maxHeight = `${vh - 16}px`;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    above ??= rect.bottom + 6 + h > vh - 8 && rect.top > vh - rect.bottom;
+    const left = Math.max(8, Math.min(rect.left + rect.width / 2 - w / 2, window.innerWidth - w - 8));
+    const top = Math.max(8, Math.min(above ? rect.top - h - 6 : rect.bottom + 6, vh - h - 8));
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  };
+  const resize = new ResizeObserver(place);
+
+  const onDown = (e) => {
+    if (el.contains(e.target)) return;
+    // 같은 칸을 다시 누르면 클릭 핸들러가 닫음 (여기서 닫으면 다시 열려버림)
+    if (owner.contains(e.target) && e.target.closest?.(".is-active[data-k]")) return;
+    closePopover();
+  };
+  // Esc: 입력·선택부터 하나씩 물리고, 더 없으면 닫음
+  const onKey = (e) => {
+    if (e.key !== "Escape" || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const typing = sections.find((s) => s.input === document.activeElement && s.input.value);
+    if (typing) {
+      typing.input.value = "";
+      fit(typing.input);
+    } else if (sel) select(sel.mode && sel.mode !== "edit" ? { ...sel, mode: null } : null);
+    else closePopover();
+  };
+
+  const self = {
+    key: dayKey,
+    owner,
+    folder,
+    refresh: async () => {
+      await Promise.all(sections.map((s) => s.load()));
+      // 수정하거나 날짜를 고르는 중이면 입력이 날아가지 않게 다음으로 미룸 (끝나면 다시 그려짐)
+      if (!closed && !sel?.mode) sections.forEach((s) => s.draw());
+    },
+    close: () => {
+      if (closed) return;
+      closed = true;
+      if (pop === self) pop = null;
+      document.removeEventListener("mousedown", onDown, true);
+      document.removeEventListener("touchstart", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+      vv?.removeEventListener("resize", place);
+      resize.disconnect();
+      // 적던 글은 버리지 않고 저장
+      editor?.commit();
+      sections.forEach((s) => s.submit());
+      el.remove();
+      markActive(owner);
+    },
+  };
+  pop = self;
+  markActive(owner);
+  await self.refresh();
+  if (closed) return;
+  document.body.appendChild(el);
+  place();
+  resize.observe(el);
+  document.addEventListener("mousedown", onDown, true);
+  document.addEventListener("touchstart", onDown, true);
+  document.addEventListener("keydown", onKey, true);
+  vv?.addEventListener("resize", place);
+}
+
+// 입력칸 높이를 글에 맞춤
+function fit(input) {
+  input.style.height = "auto";
+  if (input.scrollHeight) input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+}
+// Enter (한글 조합 중이거나 Shift+Enter 는 제외)
+function onEnter(input, fn) {
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    fn();
+  });
+}
+
+module.exports = class JournalPlugin extends Plugin {
+  onload() {
+    this.store = new Store(this.app);
+    this.views = new Set();
+    this.registerMarkdownCodeBlockProcessor("journal", (source, el, ctx) => render(this, el, source, ctx));
+
+    // 문서가 밖에서 바뀌어도(직접 편집·동기화) 따라 그림
+    let timer = null;
+    const touched = (...paths) => {
+      const folders = [...this.views].map((v) => v.folder);
+      if (pop) folders.push(pop.folder);
+      for (const p of paths) this.store.forget(p);
+      if (!folders.some((f) => paths.some((p) => p === f || p.startsWith(`${f}/`) || f.startsWith(`${p}/`)))) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => this.refresh(), 80);
+    };
+    this.register(() => clearTimeout(timer));
+    const { vault, workspace } = this.app;
+    this.registerEvent(vault.on("modify", (f) => touched(f.path)));
+    this.registerEvent(vault.on("delete", (f) => touched(f.path)));
+    this.registerEvent(vault.on("rename", (f, old) => touched(f.path, old)));
+    workspace.onLayoutReady(() => {
+      this.registerEvent(vault.on("create", (f) => touched(f.path)));
+      this.refresh(); // 앱을 막 켜서 파일 목록이 덜 읽혔을 때 그린 블록
+    });
+  }
+  refresh() {
+    for (const v of this.views) v.draw();
+    pop?.refresh();
+  }
+  onunload() {
+    closePopover();
+  }
+};
+
+// 테스트용
+Object.assign(module.exports, {
+  parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
+  parseSource, actionsFor, suggestTarget, validKey, labelOf, render,
+});

@@ -397,6 +397,8 @@
 }
 /* 기념일 배지: 제목과 버튼 사이를 채우고, 넘치면 옆으로 스크롤 */
 .journal-memorials {
+  position: relative;
+  top: 1px; /* 제목은 괄호와 받침이 아래로 내려와, 상자의 가운데에 맞추면 배지가 높아 보임 */
   display: none;
   flex: 1;
   align-items: center;
@@ -421,6 +423,7 @@
   flex: none;
 }
 .journal.is-day .journal-sec:first-child .journal-memorials {
+  top: 0;
   margin-left: 0;
 }
 /* 모양은 .journal-tag 와 같게, 앞에 빨간 점 */

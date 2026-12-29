@@ -1,7 +1,7 @@
 {
   "id": "rotein-journal",
   "name": "Journal",
-  "version": "0.6.6",
+  "version": "0.6.7",
   "minAppVersion": "1.1.0",
   "description": "```journal 블록으로 연·월·일 문서의 메모와 할 일을 달력·히트맵·리스트에서 보고 고칩니다.",
   "author": "rotein",

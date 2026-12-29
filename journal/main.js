@@ -949,6 +949,7 @@ function createFeed(plugin, folder, year, state) {
   let placed = false;
   let revealNext = false;
   let top = 0; // 보던 자리
+  let drawnTags = state.tags.join(" ");
 
   // 고른 항목(펼친 버튼까지)이 잘리지 않게
   const reveal = (x) => {
@@ -1024,7 +1025,16 @@ function createFeed(plugin, folder, year, state) {
       for (const k of [...keys].sort()) board.add(k, { add: k === today || "toggle" }, true);
       await board.load();
     },
-    draw: board.draw,
+    draw: () => {
+      // 필터가 바뀌면 목록 길이가 달라져 보던 자리가 맞지 않으므로 처음 열 때처럼 다시 맞춤 (이어서 부르는 place 에서)
+      const tags = state.tags.join(" ");
+      if (tags !== drawnTags) {
+        drawnTags = tags;
+        placed = false;
+        state.feedAt = null;
+      }
+      board.draw();
+    },
     // 검색한 항목을 골라 보여줌
     show: (found) => {
       placed = true;

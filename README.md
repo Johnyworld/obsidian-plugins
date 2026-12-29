@@ -55,7 +55,7 @@ view: heatmap
 
 Click a day's cell in any view to open a popover: checkboxes on top, memos below. With `전체` it lists every habit and shows a memo field for each checked one. With one habit picked, or in the habit-by-date view, it shows just that habit; typing a memo also checks the day. Changes are saved when the popover closes.
 
-A memo is kept in parentheses after its day: `2026-12: 29(first line\nsecond line)`. Line breaks are written as `\n`. Spaces around each line and blank lines are removed on save. Unpaired parentheses are written as `\(` and `\)`, and a backslash as `\\`. Unchecking a day deletes its memo. Days with a memo have a small mark in the cell's top right corner.
+A memo is kept in parentheses after its day: `2026-12: 29(first line\nsecond line)`. Line breaks are written as `\n`. Spaces around each line and blank lines are removed on save, and repeated spaces become one. Unpaired parentheses are written as `\(` and `\)`, and a backslash as `\\`. Unchecking a day deletes its memo. Days with a memo have a small mark in the cell's top right corner.
 
 ### Frequent memos
 

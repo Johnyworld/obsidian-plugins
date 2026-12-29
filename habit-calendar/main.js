@@ -39,11 +39,11 @@ const MONTH_RE = /^\s*(\d{4})-(\d{1,2})\s*:\s*(.*)$/;
 const FULL_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
 
 // ── 메모
-// 저장할 때: 줄마다 앞뒤 공백을 지우고, 빈 줄을 없애 줄바꿈은 하나만 남김
+// 저장할 때: 줄마다 앞뒤 공백을 지우고 이어진 공백은 하나로 줄이고, 빈 줄을 없애 줄바꿈은 하나만 남김
 const cleanMemo = (text) =>
   text
     .split(/[\r\n]+/)
-    .map((l) => l.trim())
+    .map((l) => l.replace(/\s+/g, " ").trim())
     .filter(Boolean)
     .join("\n");
 

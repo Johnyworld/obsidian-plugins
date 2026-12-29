@@ -465,6 +465,98 @@
   line-height: 20px;
 }
 
+/* ───────── 월 선택기 (goal-dashboard 의 월 선택기와 같게) */
+.journal-months {
+  position: fixed;
+  z-index: var(--layer-popover);
+  box-sizing: border-box;
+  width: 256px;
+  padding: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+.journal-months-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.journal-months-year {
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+}
+.journal-months button {
+  cursor: pointer;
+}
+.journal-months button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.journal-months-head button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+.journal-months-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr); /* main.js 의 MONTH_COLS 와 같게 */
+  row-gap: 4px;
+}
+.journal-months-grid button {
+  height: 36px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+  color: var(--text-normal);
+}
+.journal-months-grid button.is-current {
+  font-weight: var(--font-bold);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.journal-months-grid button:not(:disabled, .is-selected):hover {
+  background: var(--background-modifier-hover);
+}
+.journal-months-grid button.is-selected {
+  border-radius: var(--radius-s);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.journal-months button:focus-visible {
+  outline: 2px solid var(--background-modifier-border-focus);
+  outline-offset: 1px;
+}
+.journal-months-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+}
+.journal-months-foot button {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  font-size: var(--font-ui-smaller);
+}
+.is-mobile .journal-months {
+  width: 296px;
+}
+.is-mobile .journal-months :is(.journal-months-head, .journal-months-grid, .journal-months-foot) button {
+  height: 44px;
+}
+.is-mobile .journal-months-head button {
+  width: 44px;
+}
+
 @media (hover: hover) {
   .journal-cell:hover {
     background: var(--background-modifier-hover);

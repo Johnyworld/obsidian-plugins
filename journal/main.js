@@ -373,6 +373,112 @@ function closePopover() {
 const viewState = new Map(); // `${path}:${lineStart}` → { y, m }
 let addKind = "task"; // 새로 적을 종류: 마지막에 고른 것을 기억
 
+// ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달 (goal-dashboard 의 월 선택기와 같게)
+// 월은 `연 * 12 + (월 - 1)` 숫자로 다룸
+// 블록 안에 두면 잘릴 수 있어 body 에 띄움. 한 번에 하나만 열림
+let picker = null; // { anchor, close }
+const MONTH_COLS = 4;
+const monthOf = (d) => d.getFullYear() * 12 + d.getMonth();
+const monthKey = (m) => `${Math.floor(m / 12)}-${pad((m % 12) + 1)}`;
+const monthNum = (key) => +key.slice(0, 4) * 12 + +key.slice(5, 7) - 1;
+
+// opts: { label, value(지금 월, 없으면 null), cursor?(처음 보여줄 월), min?, extra?: { text, month }, onPick }
+function openMonthPicker(anchor, opts) {
+  picker?.close();
+  const doc = anchor.ownerDocument;
+  const win = doc.defaultView;
+  const min = opts.min ?? 1000 * 12;
+  const max = 9999 * 12 + 11;
+  const current = monthOf(new Date());
+  let cursor = opts.cursor ?? opts.value; // 방향키로 움직이는 자리
+
+  const el = doc.body.createDiv({ cls: "journal-months", attr: { role: "dialog", "aria-label": `${opts.label} 선택` } });
+  const close = (refocus) => {
+    if (picker?.el !== el) return;
+    picker = null;
+    el.remove();
+    doc.removeEventListener("pointerdown", onOutside, true);
+    win.removeEventListener("scroll", onScroll, true);
+    win.removeEventListener("resize", onResize);
+    anchor.setAttribute("aria-expanded", "false");
+    if (refocus) anchor.focus({ preventScroll: true });
+  };
+  const onOutside = (e) => !el.contains(e.target) && !anchor.contains(e.target) && close();
+  const onScroll = (e) => !el.contains(e.target) && close();
+  const onResize = () => close();
+  const pick = (month) => {
+    close(true);
+    opts.onPick(month);
+  };
+
+  const head = el.createDiv({ cls: "journal-months-head" });
+  const nav = (icon, label, by) => {
+    const b = head.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": label } });
+    setIcon(b, icon);
+    b.addEventListener("click", () => move(cursor + by * 12));
+    return b;
+  };
+  const prev = nav("chevron-left", "이전 해", -1);
+  const title = head.createSpan({ cls: "journal-months-year", attr: { "aria-live": "polite" } });
+  const next = nav("chevron-right", "다음 해", 1);
+  const grid = el.createDiv({ cls: "journal-months-grid" });
+
+  function draw(focus) {
+    const year = Math.floor(cursor / 12);
+    title.setText(`${year}년`);
+    prev.disabled = year <= Math.floor(min / 12);
+    next.disabled = year >= Math.floor(max / 12);
+    grid.empty();
+    for (let m = year * 12; m < year * 12 + 12; m++) {
+      const b = grid.createEl("button", { text: `${(m % 12) + 1}월`, attr: { type: "button", "aria-label": labelOf(monthKey(m), true), "aria-pressed": String(m === opts.value), tabindex: m === cursor ? "0" : "-1" } });
+      b.disabled = m < min;
+      b.toggleClass("is-selected", m === opts.value);
+      b.toggleClass("is-current", m === current);
+      b.addEventListener("click", () => pick(m));
+      if (focus && m === cursor) b.focus({ preventScroll: true });
+    }
+  }
+  function move(to, focus) {
+    cursor = Math.min(max, Math.max(min, to));
+    draw(focus);
+  }
+
+  const foot = el.createDiv({ cls: "journal-months-foot" });
+  for (const x of [opts.extra, { text: "이번 달", month: current }]) {
+    if (!x || x.month < min || x.month === opts.value) continue;
+    foot.createEl("button", { text: x.text, attr: { type: "button" } }).addEventListener("click", () => pick(x.month));
+  }
+
+  el.addEventListener("keydown", (e) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -MONTH_COLS, ArrowDown: MONTH_COLS, PageUp: -12, PageDown: 12 }[e.key];
+    if (e.key === "Escape") close(true);
+    else if (by && (grid.contains(e.target) || Math.abs(by) === 12)) move(cursor + by, true);
+    else if (e.key === "Tab") {
+      // 열려 있는 동안 포커스가 창 안에서 돎
+      const items = [...el.querySelectorAll("button:not(:disabled)")].filter((b) => b.tabIndex >= 0);
+      const edge = e.shiftKey ? items[0] : items[items.length - 1];
+      if (e.target !== edge) return;
+      (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  picker = { el, anchor, close };
+  move(cursor);
+  // 아래에 자리가 없으면 위에. 화면 밖으로 나가지 않게
+  const a = anchor.getBoundingClientRect();
+  const { offsetWidth: w, offsetHeight: h } = el;
+  const top = a.bottom + 4 + h <= win.innerHeight - 8 ? a.bottom + 4 : a.top - 4 - h;
+  el.style.left = `${Math.max(8, Math.min(a.left, win.innerWidth - w - 8))}px`;
+  el.style.top = `${Math.max(8, Math.min(top, win.innerHeight - h - 8))}px`;
+  doc.addEventListener("pointerdown", onOutside, true);
+  win.addEventListener("scroll", onScroll, true);
+  win.addEventListener("resize", onResize);
+  anchor.setAttribute("aria-expanded", "true");
+  move(cursor, true);
+}
+
 // ─────────────────────────────── 달력·히트맵
 function render(plugin, el, source, ctx) {
   const { store } = plugin;
@@ -620,13 +726,12 @@ function actionsFor(key, it) {
   ];
 }
 
-// 날짜·월·연 입력칸의 처음 값
+// 날짜·연 입력칸의 처음 값, 연 할 일의 월을 고를 때 처음 보여줄 월
 function suggestTarget(key, mode) {
   const [y, m, d] = key.split("-").map(Number);
   const t = todayKey();
   if (mode === "year") return String(y + 1);
   if (mode === "month") {
-    if (m) return dateKey(new Date(y, m, 1)).slice(0, 7);
     return t.startsWith(key) ? t.slice(0, 7) : `${key}-01`;
   }
   if (d) return dateKey(new Date(y, m - 1, d + 1));
@@ -645,6 +750,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
   let closed = false;
   const isSel = (key, it) => sel?.key === key && sel.line === it.line && sel.raw === it.raw;
   const select = (next) => {
+    picker?.close();
     sel = next;
     editor = null;
     sections.forEach((s) => s.draw());
@@ -780,9 +886,11 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
       setIcon(b.createSpan({ cls: "journal-action-icon" }), a.icon);
       b.createSpan({ text: sure ? "한 번 더 누르면 삭제" : a.label });
       b.toggleClass("is-danger", sure);
+      if (a.mode === "month") b.setAttrs({ "aria-haspopup": "dialog", "aria-expanded": "false" });
       b.addEventListener("click", () => {
         const { state, to, act, mode } = a;
         if (sure) run(() => store.remove(folder, key, it));
+        else if (mode === "month") pickMonth(b, key, it);
         else if (mode) select({ ...sel, mode });
         else if (to) moveTo(key, it, to);
         else if (act === "task") run(() => store.edit(folder, key, (t) => memoToTask(t, it)));
@@ -794,6 +902,20 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
         }
       });
     }
+  }
+
+  // 월은 버튼 아래에 월 선택기를 띄우고, 고르면 바로 옮김
+  function pickMonth(b, key, it) {
+    if (picker?.anchor === b) return picker.close(true);
+    const value = rankOf(key) === 1 ? monthNum(key) : null;
+    openMonthPicker(b, {
+      label: "옮길 월",
+      value,
+      cursor: value ?? monthNum(suggestTarget(key, "month")),
+      extra: value != null && { text: "다음 달", month: value + 1 },
+      onPick: (m) => m !== value && moveTo(key, it, monthKey(m)),
+    });
+    b.setAttribute("aria-expanded", "true");
   }
 
   function drawEditor(row, key, it) {
@@ -815,12 +937,12 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
   function drawPicker(box, key, it, mode) {
     const input = box.createEl("input", {
       cls: "journal-picker",
-      attr: { type: mode === "year" ? "number" : mode, "aria-label": { date: "날짜", month: "월", year: "연도" }[mode] },
+      attr: { type: mode === "year" ? "number" : mode, "aria-label": { date: "날짜", year: "연도" }[mode] },
     });
     input.value = suggestTarget(key, mode);
     const ok = box.createEl("button", { cls: "journal-action is-cta", text: "보내기" });
     const back = box.createEl("button", { cls: "journal-action", text: "뒤로" });
-    const len = { date: 10, month: 7, year: 4 }[mode];
+    const len = { date: 10, year: 4 }[mode];
     const valid = () => input.value.length === len && validKey(input.value) && input.value !== key;
     const check = () => (ok.disabled = !valid());
     const submit = () => valid() && moveTo(key, it, input.value);
@@ -848,7 +970,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
   const resize = new ResizeObserver(place);
 
   const onDown = (e) => {
-    if (el.contains(e.target)) return;
+    if (el.contains(e.target) || picker?.el.contains(e.target)) return;
     // 같은 칸을 다시 누르면 클릭 핸들러가 닫음 (여기서 닫으면 다시 열려버림)
     if (owner.contains(e.target) && e.target.closest?.(".is-active[data-k]")) return;
     closePopover();
@@ -858,6 +980,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
     if (e.key !== "Escape" || e.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
+    if (picker) return picker.close(true);
     const typing = sections.find((s) => s.input === document.activeElement && s.input.value);
     if (typing) {
       typing.input.value = "";
@@ -873,12 +996,15 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
     refresh: async () => {
       await Promise.all(sections.map((s) => s.load()));
       // 수정하거나 날짜를 고르는 중이면 입력이 날아가지 않게 다음으로 미룸 (끝나면 다시 그려짐)
-      if (!closed && !sel?.mode) sections.forEach((s) => s.draw());
+      if (closed || sel?.mode) return;
+      picker?.close(); // 매달린 버튼이 새로 그려짐
+      sections.forEach((s) => s.draw());
     },
     close: () => {
       if (closed) return;
       closed = true;
       if (pop === self) pop = null;
+      picker?.close();
       document.removeEventListener("mousedown", onDown, true);
       document.removeEventListener("touchstart", onDown, true);
       document.removeEventListener("keydown", onKey, true);

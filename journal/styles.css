@@ -88,6 +88,12 @@
 .journal .journal-seg .journal-seg-btn.is-active {
   color: var(--text-normal);
 }
+.journal .journal-seg .journal-tool-tags {
+  margin-right: 4px;
+}
+.journal .journal-seg .journal-tool-tags.is-on {
+  color: var(--text-accent);
+}
 .journal-seg-btn svg {
   width: 16px;
   height: 16px;
@@ -107,6 +113,11 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+.journal-legend-tags {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-accent);
 }
 .journal-legend-count {
   color: var(--text-faint);
@@ -312,6 +323,7 @@
 /* Obsidian은 aria-label 을 툴팁으로 띄움. 창 안에서는 뜻을 글자로 알 수 없는 아이콘 버튼에만 */
 .journal-pop,
 .journal-months,
+.journal-finder,
 .journal-pop .journal-grip {
   --no-tooltip: true;
 }
@@ -443,6 +455,42 @@
 }
 .journal-text.is-heading {
   font-weight: var(--font-semibold);
+}
+.journal-tag {
+  display: inline-block; /* 취소선이 태그까지 이어지지 않게 */
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 10px;
+  font-weight: var(--font-normal);
+  line-height: 15px;
+  vertical-align: 1px;
+  color: var(--text-muted);
+}
+.theme-light .journal-tag {
+  background: rgba(0, 0, 0, 0.14);
+}
+.journal-item:is(.is-done, .is-cancelled, .is-later, .is-up) .journal-tag {
+  color: var(--text-faint);
+}
+/* 필터로 숨긴 항목 */
+.journal-pop .journal-rest {
+  display: block;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.journal-pop .journal-rest.is-hidden {
+  display: none;
+}
+.journal-pop .journal-rest:hover {
+  color: var(--text-normal);
 }
 .journal-item.is-done .journal-text {
   color: var(--text-muted);
@@ -625,6 +673,103 @@
 }
 .is-mobile .journal-months-head button {
   width: 44px;
+}
+
+/* ───────── 검색 칸 + 목록 창: 태그 선택기 */
+.journal-finder {
+  position: fixed;
+  z-index: var(--layer-popover);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  padding: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
+  font-size: var(--font-ui-small);
+}
+.journal-finder input.journal-finder-search {
+  flex: none;
+  width: 100%;
+  height: 30px;
+}
+.journal-finder-list {
+  flex: 1;
+  min-height: 0;
+  max-height: 260px;
+  margin-top: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.journal-finder button.journal-finder-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+  color: var(--text-normal);
+  cursor: pointer;
+}
+.journal-finder button.journal-finder-item:is(.is-active, :hover) {
+  background: var(--background-modifier-hover);
+}
+.journal-finder button.journal-finder-item.is-new {
+  color: var(--text-accent);
+}
+.journal-finder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.journal-finder-check {
+  display: inline-flex;
+  color: var(--text-accent);
+}
+.journal-finder-check svg {
+  width: 14px;
+  height: 14px;
+}
+.journal-finder-count {
+  min-width: 2ch;
+  text-align: right;
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+.journal-finder-note {
+  padding: 8px;
+  color: var(--text-muted);
+}
+.journal-finder button.journal-finder-clear {
+  flex: none;
+  height: 28px;
+  margin-top: 6px;
+  font-size: var(--font-ui-smaller);
+}
+.journal-finder button.journal-finder-clear:disabled {
+  opacity: 0.4;
+}
+.is-mobile .journal-finder {
+  width: 280px;
+}
+.is-mobile .journal-finder input.journal-finder-search {
+  height: 40px;
+  font-size: 16px; /* iOS에서 입력할 때 화면이 확대되지 않게 */
+}
+.is-mobile .journal-finder button:is(.journal-finder-item, .journal-finder-clear) {
+  height: 40px;
 }
 
 @media (hover: hover) {

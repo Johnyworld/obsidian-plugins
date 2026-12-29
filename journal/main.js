@@ -1,4 +1,4 @@
-const { Plugin, MarkdownRenderChild, Notice, TFile, setIcon } = require("obsidian");
+const { Plugin, MarkdownRenderChild, Notice, Platform, TFile, setIcon } = require("obsidian");
 
 // ─────────────────────────────── 상수
 const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
@@ -52,6 +52,20 @@ function labelOf(key, long) {
 const BULLET_RE = /^(\s*)([-*+]|\d+[.)])(?:\s+(.*))?$/;
 const TASK_RE = /^\[(.)\](?:\s+(.*))?$/;
 const STRUCK_RE = /^(?:([→←])\s*)?~~((?:(?!~~).)+)~~$/;
+// 맨 뒤에 붙은 `#태그1 #태그2` 가 그 항목의 태그. 태그만 있는 줄은 첫 태그를 글로 봄. `#12` 처럼 숫자뿐이면 태그가 아님
+const TAG_BODY = "(?!\\d+$)[\\p{L}\\p{M}\\p{N}\\p{Extended_Pictographic}\\u200d_/-]+";
+const TAG_RE = new RegExp(`^${TAG_BODY}$`, "u");
+const TAIL_TAG_RE = new RegExp(`^(.*\\S)\\s+#(${TAG_BODY})$`, "u");
+const tagId = (tag) => tag.toLowerCase(); // Obsidian처럼 대소문자를 구별하지 않음
+function splitTags(text) {
+  const tags = [];
+  let body = text;
+  for (let m; (m = TAIL_TAG_RE.exec(body)); body = m[1]) tags.unshift(m[2]);
+  return { body, tags };
+}
+const withTags = (text, tags) => [text, ...tags.map((t) => `#${t}`)].join(" ");
+const hasTag = (it, tags) => it.tags.some((t) => tags.some((x) => tagId(x) === tagId(t))); // 하나라도 있으면
+
 const widthOf = (ws) => ws.replace(/\t/g, "    ").length;
 
 function parseDoc(text) {
@@ -68,7 +82,7 @@ function parseDoc(text) {
     const line = raw.trimEnd();
     if (!line) continue;
     const ws = /^\s*/.exec(line)[0];
-    const item = { line: i, raw, ws, indent: widthOf(ws), marker: "", kind: "text", state: null, text: line.trim() };
+    const item = { line: i, raw, ws, indent: widthOf(ws), marker: "", kind: "text", state: null, text: line.trim(), tags: [] };
     const f = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence || f) {
       if (!fence) fence = f;
@@ -86,12 +100,17 @@ function parseDoc(text) {
         item.kind = "task";
         item.text = t[2] ?? "";
         item.state = /x/i.test(t[1]) ? "done" : "todo";
-        const s = item.state === "todo" && STRUCK_RE.exec(item.text);
-        if (s) {
-          item.state = s[1] === "→" ? "later" : s[1] === "←" ? "up" : "cancelled";
-          item.text = s[2];
-        }
       }
+    }
+    const tail = splitTags(item.text);
+    item.text = tail.body;
+    item.tags = tail.tags;
+    const s = item.state === "todo" && STRUCK_RE.exec(item.text);
+    if (s) {
+      const inner = splitTags(s[2]); // 취소선 안에 적은 태그도
+      item.state = s[1] === "→" ? "later" : s[1] === "←" ? "up" : "cancelled";
+      item.text = inner.body;
+      item.tags = [...inner.tags, ...item.tags];
     }
     items.push(item);
   }
@@ -111,13 +130,13 @@ function countItems(items) {
 
 // ─────────────────────────────── 문서 고치기 (모두 text → 새 text, 줄을 못 찾으면 null)
 const ARROW = { cancelled: "", later: "→ ", up: "← " };
-function lineOf(it, state, text) {
+function lineOf(it, state, text, tags = it.tags) {
   const cr = it.raw.endsWith("\r") ? "\r" : "";
   const head = it.marker ? `${it.ws}${it.marker} ` : it.ws;
-  if (!state) return head + text + cr;
+  if (!state) return head + withTags(text, tags) + cr;
   // 안쪽에 있던 ~~ 는 취소선이 끊기지 않게 뺌
   const body = state in ARROW ? `${ARROW[state]}~~${text.replace(/~~/g, "")}~~` : text;
-  return `${head}[${state === "done" ? "x" : " "}] ${body}${cr}`;
+  return `${head}[${state === "done" ? "x" : " "}] ${withTags(body, tags)}${cr}`;
 }
 
 // 화면에 그릴 때의 줄을 지금 문서에서 찾음: 같은 자리 → 없으면 똑같은 줄이 하나뿐일 때 그 줄
@@ -152,9 +171,16 @@ function setState(text, item, state) {
   return replaceLines(text, changes);
 }
 
+// value 는 태그까지 적힌 글
 function setText(text, item, value) {
   const f = locate(text, item);
-  return f && replaceLines(text, [[f.it.line, lineOf(f.it, f.it.state, value)]]);
+  const { body, tags } = splitTags(value);
+  return f && replaceLines(text, [[f.it.line, lineOf(f.it, f.it.state, body, tags)]]);
+}
+
+function setTags(text, item, tags) {
+  const f = locate(text, item);
+  return f && replaceLines(text, [[f.it.line, lineOf(f.it, f.it.state, f.it.text, tags)]]);
 }
 
 function memoToTask(text, item) {
@@ -219,7 +245,7 @@ function reorderItem(text, item, anchor, after) {
 function linesToMove(text, item) {
   const f = locate(text, item);
   if (!f) return null;
-  const out = [`- [ ] ${f.it.text}`];
+  const out = [`- [ ] ${withTags(f.it.text, f.it.tags)}`];
   let skip = Infinity;
   for (const s of f.subs) {
     if (s.indent > skip) continue;
@@ -319,14 +345,34 @@ class Store {
     if (gen === this.gen) this.cache.set(file.path, { mtime, items });
     return items;
   }
-  // prefixes("2026" 또는 "2026-12" 의 목록)와 그 안에 드는 월·일 문서들 → Map(키 → 개수)
-  async counts(folder, prefixes) {
+  keys(folder) {
     const dir = this.app.vault.getAbstractFileByPath(folder);
-    const keys = (dir?.children ?? [])
+    return (dir?.children ?? [])
       .filter((f) => f instanceof TFile && f.extension === "md")
       .map((f) => f.basename)
-      .filter((k) => prefixes.some((p) => k === p || k.startsWith(`${p}-`)) && validKey(k));
-    return new Map(await Promise.all(keys.map(async (k) => [k, countItems(await this.load(folder, k))])));
+      .filter(validKey);
+  }
+  // prefixes("2026" 또는 "2026-12" 의 목록)와 그 안에 드는 월·일 문서들 → Map(키 → 개수)
+  // tags 가 있으면 그중 하나라도 붙은 항목만 셈
+  async counts(folder, prefixes, tags = []) {
+    const keys = this.keys(folder).filter((k) => prefixes.some((p) => k === p || k.startsWith(`${p}-`)));
+    const count = async (k) => {
+      const items = await this.load(folder, k);
+      return [k, countItems(tags.length ? items.filter((it) => hasTag(it, tags)) : items)];
+    };
+    return new Map(await Promise.all(keys.map(count)));
+  }
+  // 모든 문서의 태그 → [{ name, n }] 많이 쓴 순. 옮긴 일은 옮겨 간 문서에서 세므로 0번으로 침
+  async tags(folder) {
+    const all = new Map();
+    for (const items of await Promise.all(this.keys(folder).map((k) => this.load(folder, k))))
+      for (const it of items)
+        for (const id of new Set(it.tags.map(tagId))) {
+          const t = all.get(id) ?? { name: it.tags.find((x) => tagId(x) === id), n: 0 };
+          if (it.state !== "later" && it.state !== "up") t.n++;
+          all.set(id, t);
+        }
+    return [...all.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "ko", { numeric: true }));
   }
 
   // 쓰기는 한 번에 하나씩. 실패하면 알리고 false
@@ -426,13 +472,13 @@ let pop = null;
 function closePopover() {
   pop?.close();
 }
-const viewState = new Map(); // `${path}:${lineStart}` → { y, m, heatYear(null이면 최근), heatWeeks }
+const viewState = new Map(); // `${path}:${lineStart}` → { y, m, heatYear(null이면 최근), heatWeeks, tags(필터) }
 let addKind = "task"; // 새로 적을 종류: 마지막에 고른 것을 기억
 
 // ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달 (goal-dashboard 의 월 선택기와 같게)
 // 월은 `연 * 12 + (월 - 1)` 숫자로 다룸
 // 블록 안에 두면 잘릴 수 있어 body 에 띄움. 한 번에 하나만 열림
-let picker = null; // { anchor, close }
+let picker = null; // 월·태그 선택기 { el, anchor, owner?, kind?, close }
 const MONTH_COLS = 4;
 const monthOf = (d) => d.getFullYear() * 12 + d.getMonth();
 const monthKey = (m) => `${Math.floor(m / 12)}-${pad((m % 12) + 1)}`;
@@ -535,6 +581,230 @@ function openMonthPicker(anchor, opts) {
   move(cursor, true);
 }
 
+// ─────────────────────────────── 태그 선택기: 검색 + 많이 쓴 순 목록. 여러 개 고를 수 있고 열어 둔 채로 계속 고름
+// 입력한 글 → 태그 이름. 띄어쓰기는 태그에 쓸 수 없어 _ 로
+const tagName = (s) => s.trim().replace(/^#+/, "").trim().replace(/\s+/g, "_");
+const squash = (s) => s.toLowerCase().replace(/[\s_-]+/g, "");
+function searchTags(all, query) {
+  const q = squash(tagName(query));
+  if (!q) return all;
+  // 앞부분이 맞는 것 먼저, 그 안에서는 많이 쓴 순 그대로
+  const at = (t) => squash(t.name).indexOf(q);
+  return all.filter((t) => at(t) >= 0).sort((a, b) => (at(a) > 0) - (at(b) > 0));
+}
+
+// 검색 칸 + 목록 창
+// opts: { kind, label, placeholder, query?, foot?, owner?, anchor(): 지금 버튼(다시 그려질 수 있음), draw(ui, 검색어, keep), onClose? }
+// draw 는 ui.row / ui.note 로 목록을 채움. keep: 보던 자리를 그대로 두고 다시 그릴 때
+function openFinder(opts) {
+  picker?.close();
+  const start = opts.anchor();
+  const doc = start.ownerDocument;
+  const win = doc.defaultView;
+  const vv = win.visualViewport;
+
+  const el = doc.body.createDiv({ cls: `journal-finder is-${opts.kind}`, attr: { role: "dialog", "aria-label": opts.label } });
+  const close = (refocus) => {
+    if (picker?.el !== el) return;
+    picker = null;
+    el.remove();
+    doc.removeEventListener("pointerdown", onOutside, true);
+    win.removeEventListener("scroll", onScroll, true);
+    win.removeEventListener("resize", place);
+    vv?.removeEventListener("resize", place);
+    const a = opts.anchor();
+    a?.setAttribute("aria-expanded", "false");
+    if (refocus) a?.focus({ preventScroll: true });
+    opts.onClose?.();
+  };
+  const onOutside = (e) => {
+    if (el.contains(e.target) || opts.anchor()?.contains(e.target)) return;
+    // 닫으면서 항목이 다시 그려지므로, 팝오버 안을 누른 것은 닫기만 하고 다른 일은 하지 않음
+    if (e.target.closest?.(".journal-pop")) swallowClick(doc);
+    close();
+  };
+  const onScroll = (e) => !el.contains(e.target) && place();
+
+  const input = el.createEl("input", {
+    cls: "journal-finder-search",
+    attr: {
+      type: "text", placeholder: opts.placeholder, "aria-label": opts.placeholder, autocomplete: "off", enterkeyhint: "done",
+      role: "combobox", "aria-expanded": "true", "aria-controls": "journal-finder-list",
+    },
+  });
+  input.value = opts.query ?? "";
+  const box = el.createDiv({ cls: "journal-finder-list", attr: { id: "journal-finder-list", role: "listbox" } });
+
+  // 키보드로 고른 줄. 포커스는 검색 칸에 두고 표시만 옮김
+  let rows = [];
+  let active = -1;
+  const setActive = (i) => {
+    active = i;
+    rows.forEach((r, n) => r.toggleClass("is-active", n === i));
+    if (i < 0) return input.removeAttribute("aria-activedescendant");
+    input.setAttribute("aria-activedescendant", rows[i].id);
+    rows[i].scrollIntoView({ block: "nearest" });
+  };
+  const list = (keep) => {
+    const top = keep ? box.scrollTop : 0;
+    const was = keep ? active : -1;
+    const q = input.value.trim();
+    box.empty();
+    rows = [];
+    opts.draw(ui, q);
+    setActive(q && rows.length ? 0 : Math.min(was, rows.length - 1)); // 검색했으면 Enter 로 첫 번째 줄
+    box.scrollTop = top;
+  };
+  const ui = {
+    el,
+    input,
+    list,
+    row: (cls, fn) => {
+      const b = box.createEl("button", { cls: `journal-finder-item${cls}`, attr: { type: "button", role: "option", tabindex: "-1", id: `journal-finder-${rows.length}` } });
+      b.addEventListener("click", fn);
+      rows.push(b);
+      return b;
+    },
+    note: (text) => box.createDiv({ cls: "journal-finder-note", text }),
+  };
+
+  let height = 0; // 검색 결과가 줄어도 창이 움직이지 않게 처음 높이를 유지
+  let above = null;
+  function place() {
+    const a = opts.anchor()?.getBoundingClientRect();
+    if (!a) return;
+    const vh = Math.min(win.innerHeight, vv?.height ?? Infinity);
+    height ||= Math.max(el.offsetHeight, 150);
+    const h = Math.min(height, vh - 16);
+    const w = el.offsetWidth;
+    above ??= a.bottom + 4 + h > vh - 8 && a.top > vh - a.bottom;
+    const top = above ? a.top - 4 - h : a.bottom + 4;
+    el.style.height = `${h}px`;
+    el.style.left = `${Math.max(8, Math.min(a.left, win.innerWidth - w - 8))}px`;
+    el.style.top = `${Math.max(8, Math.min(top, vh - h - 8))}px`;
+  }
+
+  // 눌러도 검색 칸의 포커스를 잃지 않게
+  el.addEventListener("mousedown", (e) => {
+    e.stopPropagation();
+    if (e.target !== input) e.preventDefault();
+  });
+  el.addEventListener("click", (e) => e.stopPropagation());
+  let last = input.value.trim();
+  input.addEventListener("input", () => {
+    if (input.value.trim() !== last) list();
+    last = input.value.trim();
+  });
+  el.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return; // 한글 조합 중
+    const n = rows.length;
+    if (e.key === "Escape") close(true);
+    else if (e.key === "Enter" && e.target === input) {
+      if (rows[active]) rows[active].click();
+      else if (!input.value.trim()) close(true);
+    } else if (e.key === "ArrowDown" && n) setActive(active >= n - 1 ? 0 : active + 1);
+    else if (e.key === "ArrowUp" && n) setActive(active <= 0 ? n - 1 : active - 1);
+    else if (e.key === "Tab") close(true);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  picker = { el, anchor: start, owner: opts.owner, kind: opts.kind, close };
+  opts.setup?.(ui);
+  list();
+  place();
+  doc.addEventListener("pointerdown", onOutside, true);
+  win.addEventListener("scroll", onScroll, true);
+  win.addEventListener("resize", place);
+  vv?.addEventListener("resize", place);
+  start.setAttribute("aria-expanded", "true");
+  // 모바일은 목록이 키보드에 가리지 않게 바로 띄우지 않음
+  if (!Platform.isMobile) {
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+}
+
+// opts: { label, all: [{ name, n }], value: [태그], canAdd, owner?, anchor, onChange?(tags), onClose?(tags) }
+function openTagPicker(opts) {
+  let value = [...opts.value];
+  const isOn = (name) => value.some((v) => tagId(v) === tagId(name));
+  const all = [...opts.all];
+  for (const v of value) if (!all.some((t) => tagId(t.name) === tagId(v))) all.push({ name: v, n: 0 });
+  let foot = null;
+  const change = (next) => {
+    value = next;
+    opts.onChange?.(value);
+  };
+  const toggle = (ui, name) => {
+    change(isOn(name) ? value.filter((v) => tagId(v) !== tagId(name)) : [...value, name]);
+    // 검색해서 골랐으면 다음 태그를 바로 찾을 수 있게 비움
+    const searched = !!ui.input.value;
+    ui.input.value = "";
+    ui.list(!searched);
+    if (searched) ui.el.querySelector(`[data-tag="${CSS.escape(name)}"]`)?.scrollIntoView({ block: "nearest" }); // 고른 태그가 보이게
+  };
+  openFinder({
+    kind: "tags",
+    label: opts.label,
+    placeholder: opts.canAdd ? "태그 검색 또는 추가" : "태그 검색",
+    owner: opts.owner,
+    anchor: opts.anchor,
+    onClose: () => opts.onClose?.(value),
+    setup: (ui) => {
+      if (opts.canAdd) return;
+      foot = ui.el.createEl("button", { cls: "journal-finder-clear", text: "필터 지우기", attr: { type: "button" } });
+      foot.addEventListener("click", () => {
+        change([]);
+        ui.list();
+      });
+    },
+    draw: (ui, query) => {
+      const q = tagName(query);
+      const found = searchTags(all, query);
+      for (const t of found) {
+        const on = isOn(t.name);
+        const b = ui.row("", () => toggle(ui, t.name));
+        b.setAttrs({ "data-tag": t.name, "aria-selected": String(on) });
+        b.createSpan({ cls: "journal-finder-name", text: `#${t.name}` });
+        if (on) setIcon(b.createSpan({ cls: "journal-finder-check" }), "check");
+        b.createSpan({ cls: "journal-finder-count", text: String(t.n) });
+      }
+      if (!q && !all.length) ui.note("아직 태그가 없어요.");
+      else if (q && !opts.canAdd && !found.length) ui.note("없는 태그예요.");
+      else if (q && opts.canAdd && !all.some((t) => tagId(t.name) === tagId(q))) {
+        if (TAG_RE.test(q))
+          ui
+            .row(" is-new", () => {
+              all.push({ name: q, n: 0 });
+              toggle(ui, q);
+            })
+            .createSpan({ cls: "journal-finder-name", text: `'#${q}' 새로 추가` });
+        else ui.note("태그에는 글자, 숫자, _, -, / 만 쓸 수 있어요. 숫자만으로는 만들 수 없어요.");
+      }
+      if (foot) foot.disabled = !value.length;
+    },
+  });
+}
+
+// 지금 누른 것에서 이어질 클릭 한 번을 막음
+function swallowClick(doc) {
+  const block = (e) => {
+    if (e.detail) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+    off();
+  };
+  const off = () => {
+    doc.removeEventListener("click", block, true);
+    doc.removeEventListener("pointerdown", off, true);
+  };
+  doc.addEventListener("click", block, true);
+  setTimeout(() => doc.addEventListener("pointerdown", off, true), 0);
+}
+
 // ─────────────────────────────── 히트맵 공통
 function heatWeeksFor(width) {
   const n = Math.floor((width - HEAT_DOW_W + HEAT_GAP) / (HEAT_CELL + HEAT_GAP));
@@ -594,7 +864,7 @@ function render(plugin, el, source, ctx) {
   const info = ctx.getSectionInfo(el);
   const sKey = `${ctx.sourcePath}:${info ? info.lineStart : "?"}`;
   const now = new Date();
-  const state = viewState.get(sKey) ?? { y: now.getFullYear(), m: now.getMonth(), heatYear: null, heatWeeks: HEAT_MAX_WEEKS };
+  const state = viewState.get(sKey) ?? { y: now.getFullYear(), m: now.getMonth(), heatYear: null, heatWeeks: HEAT_MAX_WEEKS, tags: [] };
   viewState.set(sKey, state);
 
   const root = el.createDiv({ cls: "journal" });
@@ -606,7 +876,7 @@ function render(plugin, el, source, ctx) {
     if (!cell) return;
     const same = pop?.owner === root && pop.key === cell.dataset.k;
     closePopover();
-    if (!same) openPopover(plugin, cfg.folder, root, cell.dataset.k, cell.getBoundingClientRect());
+    if (!same) openPopover(plugin, cfg.folder, root, cell.dataset.k, cell.getBoundingClientRect(), state.tags);
   });
   // 누르는 도중에 칸을 새로 그리면 클릭이 사라지므로, 손을 뗀 뒤에 그림
   let pressed = false;
@@ -651,7 +921,7 @@ function render(plugin, el, source, ctx) {
       prefixes = [];
       for (let y = from.getFullYear(); y <= to.getFullYear(); y++) prefixes.push(`${y}`);
     }
-    const counts = await store.counts(cfg.folder, prefixes);
+    const counts = await store.counts(cfg.folder, prefixes, state.tags);
     if (mine !== turn) return;
     waiting = pressed;
     if (!pressed) paint(counts);
@@ -717,6 +987,30 @@ function render(plugin, el, source, ctx) {
       });
     }
     const seg = head.createDiv({ cls: "journal-seg" });
+    // 검색·필터: 버튼 아래에 창을 띄움. open(anchor) 는 읽는 동안 블록이 사라졌으면 부르지 않음
+    const tool = (kind, icon, label, on, open) => {
+      const isOpen = () => picker?.owner === root && picker.kind === kind;
+      const b = seg.createEl("button", {
+        cls: `journal-seg-btn journal-tool-${kind} clickable-icon`,
+        attr: { "aria-label": label, "aria-haspopup": "dialog", "aria-expanded": String(isOpen()) },
+      });
+      setIcon(b, icon);
+      b.toggleClass("is-on", on);
+      b.addEventListener("click", async () => {
+        if (isOpen()) return picker.close(true);
+        closePopover();
+        const show = await open(() => root.querySelector(`.journal-tool-${kind}`));
+        if (root.isConnected) show();
+      });
+    };
+    tool("tags", "filter", "태그 필터", !!state.tags.length, async (anchor) => {
+      const all = await store.tags(cfg.folder);
+      const onChange = (tags) => {
+        state.tags = tags;
+        draw();
+      };
+      return () => openTagPicker({ label: "태그 필터", all, value: state.tags, owner: root, anchor, onChange });
+    });
     for (const [v, icon, label] of [
       ["calendar", "calendar-days", "달력"],
       ["heatmap", "layout-grid", "히트맵"],
@@ -749,6 +1043,7 @@ function render(plugin, el, source, ctx) {
       it.createSpan({ text: name });
       it.createSpan({ cls: "journal-legend-count", text: String(sum[k]) });
     }
+    if (state.tags.length) lg.createSpan({ cls: "journal-legend-tags", text: state.tags.map((t) => `#${t}`).join(" ") });
   }
 
   const describe = (k, c) =>
@@ -860,6 +1155,7 @@ function render(plugin, el, source, ctx) {
     plugin.views.delete(view);
     resize.disconnect();
     if (pop?.owner === root) closePopover();
+    if (picker?.owner === root) picker.close();
   };
   ctx.addChild(child);
   paint(new Map()); // 읽는 동안 높이가 튀지 않게 빈 달력부터
@@ -875,13 +1171,14 @@ function markActive(root) {
 // 항목 하나에 할 수 있는 일. mode 가 있으면 바로 하지 않고 그 자리에서 입력을 더 받음
 function actionsFor(key, it) {
   if (it.fixed) return [];
+  const tag = { icon: "tag", label: "태그", mode: "tag" };
   const edit = { icon: "pencil", label: "수정", mode: "edit" };
   const del = { icon: "trash-2", label: "삭제", mode: "delete" };
-  if (it.kind === "memo") return [{ icon: "check-square", label: "할 일로 바꾸기", act: "task" }, edit, del];
-  if (it.kind === "text") return [edit, del];
+  if (it.kind === "memo") return [{ icon: "check-square", label: "할 일로 바꾸기", act: "task" }, tag, edit, del];
+  if (it.kind === "text") return [tag, edit, del];
   if (!it.text) return [edit, del];
-  if (it.state === "done") return [{ icon: "undo-2", label: "할 일로", state: "todo" }, edit, del];
-  if (it.state !== "todo") return [{ icon: "undo-2", label: "할 일로 되돌리기", state: "todo" }, del];
+  if (it.state === "done") return [{ icon: "undo-2", label: "할 일로", state: "todo" }, tag, edit, del];
+  if (it.state !== "todo") return [{ icon: "undo-2", label: "할 일로 되돌리기", state: "todo" }, tag, del];
   const [y, m] = key.split("-");
   const toMonth = { icon: "arrow-left", label: `${labelOf(`${y}-${m}`, true)} 할 일로`, to: `${y}-${m}` };
   const toYear = { icon: "arrow-left", label: `${y}년 할 일로`, to: y };
@@ -895,6 +1192,7 @@ function actionsFor(key, it) {
     { icon: "check", label: "완료", state: "done" },
     ...moves,
     { icon: "x", label: "취소", state: "cancelled" },
+    tag,
     edit,
     del,
   ];
@@ -912,7 +1210,8 @@ function suggestTarget(key, mode) {
   return t.startsWith(key) ? t : m ? `${key}-01` : `${key}-01-01`;
 }
 
-async function openPopover(plugin, folder, owner, dayKey, rect) {
+// tags: 블록에서 고른 필터. 있으면 그중 하나라도 붙은 항목만 보여줌
+async function openPopover(plugin, folder, owner, dayKey, rect, tags) {
   const { app, store } = plugin;
   const keys = [dayKey, dayKey.slice(0, 7), dayKey.slice(0, 4)];
   const el = createDiv({ cls: "journal-pop", attr: { role: "dialog", "aria-label": labelOf(dayKey, true) } });
@@ -923,6 +1222,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
   let editor = null; // 수정 중인 입력칸 { commit }
   let regrip = null; // 키로 순서를 바꾼 뒤 포커스를 되돌릴 손잡이 { key, line, until }
   let closed = false;
+  let showAll = !tags.length; // 필터로 숨긴 항목까지 보기
   const isSel = (key, it) => sel?.key === key && sel.line === it.line && sel.raw === it.raw;
   const select = (next) => {
     picker?.close();
@@ -959,6 +1259,11 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
       x.addEventListener("click", closePopover);
     }
     const list = sec.createDiv({ cls: "journal-list" });
+    const rest = sec.createEl("button", { cls: "journal-rest", attr: { type: "button" } });
+    rest.addEventListener("click", () => {
+      showAll = true;
+      sections.forEach((s) => s.draw());
+    });
 
     // ── 새로 적기
     const add = sec.createDiv({ cls: "journal-add" });
@@ -984,6 +1289,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
       if (!lines.length) return;
       input.value = "";
       fit(input);
+      showAll = true; // 태그 없이 적은 항목이 바로 숨지 않게
       const ok = await store.run(() => store.append(folder, key, lines));
       if (!ok && !input.value) input.value = value; // 저장 못 한 글은 되돌려 놓음
       plugin.refresh();
@@ -1001,16 +1307,20 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
         open.toggleClass("is-hidden", !store.file(folder, key));
         list.empty();
         list.removeClass("is-sorting"); // 끌어서 옮긴 뒤, 또는 끄는 중에 다시 그릴 때
+        const shown = showAll ? null : matching(items, tags);
+        const hidden = shown ? items.filter((it, i) => it.text && !shown.has(i)).length : 0;
+        rest.toggleClass("is-hidden", !hidden);
+        rest.setText(`다른 항목 ${hidden}개 보기`);
         const levels = []; // 들여쓰기 → 단계
         const wraps = []; // items 번호 → 그린 줄 (내용이 빈 항목은 없음)
         items.forEach((it, i) => {
           while (levels.length && levels[levels.length - 1] >= it.indent) levels.pop();
           const depth = levels.length;
           levels.push(it.indent);
-          if (it.text) wraps[i] = drawItem(list, key, it, depth);
+          if (it.text && (!shown || shown.has(i))) wraps[i] = drawItem(list, key, it, depth);
         });
         items.forEach((it, i) => {
-          if (!wraps[i] || !it.marker) return; // 목록 항목만 옮김
+          if (shown || !wraps[i] || !it.marker) return; // 목록 항목만 옮김. 숨긴 항목이 있을 수 있으면 옮기지 않음
           const units = siblingsOf(items, i)
             .map((u) => ({ start: u.start, item: items[u.start], els: wraps.slice(u.start, u.end + 1).filter(Boolean) }))
             .filter((u) => u.els.length);
@@ -1143,6 +1453,9 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
     const text = row.createDiv({ cls: "journal-text" });
     if (heading) text.addClass("is-heading");
     renderInline(app, text, heading ? heading[1] : it.text, store.path(folder, key));
+    for (const t of it.tags) {
+      text.createSpan({ cls: "journal-tag", text: `#${t}` });
+    }
     const actions = actionsFor(key, it);
     if (!actions.length) return text.addClass("is-fixed");
     text.setAttrs({ role: "button", tabindex: "0", "aria-expanded": String(on) });
@@ -1165,11 +1478,12 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
       setIcon(b.createSpan({ cls: "journal-action-icon" }), a.icon);
       b.createSpan({ text: sure ? "한 번 더 누르면 삭제" : a.label });
       b.toggleClass("is-danger", sure);
-      if (a.mode === "month") b.setAttrs({ "aria-haspopup": "dialog", "aria-expanded": "false" });
+      if (a.mode === "month" || a.mode === "tag") b.setAttrs({ "aria-haspopup": "dialog", "aria-expanded": "false" });
       b.addEventListener("click", () => {
         const { state, to, act, mode } = a;
         if (sure) run(() => store.remove(folder, key, it));
         else if (mode === "month") pickMonth(b, key, it);
+        else if (mode === "tag") pickTags(b, key, it);
         else if (mode) select({ ...sel, mode });
         else if (to) moveTo(key, it, to);
         else if (act === "task") run(() => store.edit(folder, key, (t) => memoToTask(t, it)));
@@ -1197,12 +1511,31 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
     b.setAttribute("aria-expanded", "true");
   }
 
+  // 태그는 고르는 동안 창을 열어 두고, 닫을 때 한 번에 저장
+  async function pickTags(b, key, it) {
+    if (picker?.anchor === b) return picker.close(true);
+    const all = await store.tags(folder);
+    if (closed || !b.isConnected) return;
+    openTagPicker({
+      label: "태그 선택",
+      all,
+      value: it.tags,
+      canAdd: true,
+      anchor: () => b,
+      onClose: (next) => {
+        const same = next.length === it.tags.length && next.every((t, i) => t === it.tags[i]);
+        if (!same) run(() => store.edit(folder, key, (t) => setTags(t, it, next)));
+      },
+    });
+  }
+
   function drawEditor(row, key, it) {
     const input = row.createEl("textarea", { cls: "journal-input", attr: { rows: "1", "aria-label": "수정" } });
-    input.value = it.text;
+    const before = withTags(it.text, it.tags);
+    input.value = before;
     const commit = () => {
       const value = input.value.replace(/\s*\n\s*/g, " ").trim();
-      if (!value || value === it.text) return select(null);
+      if (!value || value === before) return select(null);
       return run(() => store.edit(folder, key, (t) => setText(t, it, value)));
     };
     editor = { commit };
@@ -1309,6 +1642,23 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
   vv?.addEventListener("resize", place);
 }
 
+// 필터에 맞는 항목과, 어디에 딸린 것인지 알 수 있게 그 위아래 항목 → Set(items 번호)
+function matching(items, tags) {
+  const shown = new Set();
+  items.forEach((it, i) => {
+    if (!hasTag(it, tags)) return;
+    shown.add(i);
+    for (let n = i + 1; n < items.length && items[n].indent > it.indent; n++) shown.add(n);
+    let { indent } = it;
+    for (let n = i - 1; n >= 0 && indent > 0; n--) {
+      if (items[n].indent >= indent) continue;
+      shown.add(n);
+      indent = items[n].indent;
+    }
+  });
+  return shown;
+}
+
 // 입력칸 높이를 글에 맞춤
 function fit(input) {
   input.style.height = "auto";
@@ -1360,6 +1710,6 @@ module.exports = class JournalPlugin extends Plugin {
 
 // 테스트용
 Object.assign(module.exports, {
-  parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
+  splitTags, tagName, searchTags, setTags, matching, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
   siblingsOf, reorderItem, Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

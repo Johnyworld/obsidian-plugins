@@ -117,6 +117,21 @@ function parseDoc(text) {
   return items;
 }
 
+// 최상위 항목만 → [{ at(items 번호), it, subs(딸린 하위 줄) }]. 하위 줄은 개수와 목록에 넣지 않고, 있다는 표시만 함
+function topsOf(items) {
+  const tops = [];
+  let prev = null; // 바로 앞 줄이 하위인지
+  items.forEach((it, at) => {
+    const top = tops[tops.length - 1];
+    const inCode = it.fixed && items[at - 1]?.fixed; // 코드 블록은 들여쓰기와 상관없이 앞 줄을 따름
+    const sub = inCode ? prev : !!top?.it.text && it.indent > top.it.indent;
+    if (sub) top.subs.push(it);
+    else tops.push({ at, it, subs: [] });
+    prev = sub;
+  });
+  return tops.filter((t) => t.it.text);
+}
+
 function countItems(items) {
   const n = { todo: 0, done: 0, memo: 0, off: 0 }; // off: 취소했거나 다른 문서로 옮긴 일
   for (const it of items) {
@@ -159,16 +174,10 @@ function replaceLines(text, changes) {
   return lines.join("\n");
 }
 
-// 상태 바꾸기. 취소·이동은 아직 안 한 하위 할 일도 함께, 되돌리기는 같은 표시였던 하위 할 일도 함께
+// 상태 바꾸기. 하위 줄은 그대로 둠
 function setState(text, item, state) {
   const f = locate(text, item);
-  if (!f) return null;
-  const from = f.it.state;
-  const together = state in ARROW ? "todo" : from in ARROW ? from : null;
-  const changes = [[f.it.line, lineOf(f.it, state, f.it.text)]];
-  for (const s of f.subs)
-    if (s.kind === "task" && s.text && s.state === together) changes.push([s.line, lineOf(s, state, s.text)]);
-  return replaceLines(text, changes);
+  return f && replaceLines(text, [[f.it.line, lineOf(f.it, state, f.it.text)]]);
 }
 
 // value 는 태그까지 적힌 글
@@ -241,23 +250,12 @@ function reorderItem(text, item, anchor, after) {
   return { text: lines.join(text.includes("\r\n") ? "\r\n" : "\n"), line: at };
 }
 
-// 옮길 줄들: 할 일과 그 아래 줄. 이미 끝냈거나 취소·이동한 하위 할 일은 원래 문서에만 남김
+// 옮길 줄들: 할 일과 거기에 딸린 하위 줄 모두
 function linesToMove(text, item) {
   const f = locate(text, item);
   if (!f) return null;
-  const out = [`- [ ] ${withTags(f.it.text, f.it.tags)}`];
-  let skip = Infinity;
-  for (const s of f.subs) {
-    if (s.indent > skip) continue;
-    skip = Infinity;
-    if (s.kind === "task" && s.state !== "todo") {
-      skip = s.indent;
-      continue;
-    }
-    const raw = s.raw.trimEnd();
-    out.push(raw.startsWith(f.it.ws) ? raw.slice(f.it.ws.length) : raw);
-  }
-  return out;
+  const subs = f.subs.map((s) => s.raw.trimEnd()).map((raw) => (raw.startsWith(f.it.ws) ? raw.slice(f.it.ws.length) : raw));
+  return [`- [ ] ${withTags(f.it.text, f.it.tags)}`, ...subs];
 }
 
 function appendLines(text, add) {
@@ -357,23 +355,25 @@ class Store {
   async counts(folder, prefixes, tags = []) {
     const keys = this.keys(folder).filter((k) => prefixes.some((p) => k === p || k.startsWith(`${p}-`)));
     const count = async (k) => {
-      const items = await this.load(folder, k);
+      const items = topsOf(await this.load(folder, k)).map((t) => t.it);
       return [k, countItems(tags.length ? items.filter((it) => hasTag(it, tags)) : items)];
     };
     return new Map(await Promise.all(keys.map(count)));
   }
-  // 모든 문서의 항목 → [{ key, it }]
+  // 모든 문서의 항목 → [{ key, it, top }]. 하위 줄도 찾을 수 있게 넣고, top 은 목록에 보이는 최상위 항목
   async all(folder, tags = []) {
     const docs = await Promise.all(this.keys(folder).map(async (key) => [key, await this.load(folder, key)]));
     return docs.flatMap(([key, items]) =>
-      items.filter((it) => it.text && !it.fixed && (!tags.length || hasTag(it, tags))).map((it) => ({ key, it }))
+      topsOf(items)
+        .filter((t) => !tags.length || hasTag(t.it, tags))
+        .flatMap((t) => [t.it, ...t.subs].filter((it) => it.text && !it.fixed).map((it) => ({ key, it, top: t.it })))
     );
   }
   // 모든 문서의 태그 → [{ name, n }] 많이 쓴 순. 옮긴 일은 옮겨 간 문서에서 세므로 0번으로 침
   async tags(folder) {
     const all = new Map();
     for (const items of await Promise.all(this.keys(folder).map((k) => this.load(folder, k))))
-      for (const it of items)
+      for (const { it } of topsOf(items))
         for (const id of new Set(it.tags.map(tagId))) {
           const t = all.get(id) ?? { name: it.tags.find((x) => tagId(x) === id), n: 0 };
           if (it.state !== "later" && it.state !== "up") t.n++;
@@ -798,7 +798,7 @@ function openTagPicker(opts) {
 // ─────────────────────────────── 내용 검색
 const FOUND_LIMIT = 50;
 const wordsOf = (query) => query.toLowerCase().split(/\s+/).filter(Boolean);
-// all: [{ key, it }] → 적힌 낱말이 모두 들어 있는 항목, 최근 날짜부터. 월·연은 그 기간의 날들 뒤에
+// all: [{ key, it, top }] → 적힌 낱말이 모두 들어 있는 항목, 최근 날짜부터. 월·연은 그 기간의 날들 뒤에
 function searchItems(all, query) {
   const words = wordsOf(query);
   if (!words.length) return [];
@@ -824,7 +824,7 @@ function renderFound(el, text, query) {
   el.appendText(text.slice(at));
 }
 
-// opts: { all, query, tags, owner, anchor, onQuery(검색어), onPick(key, it) }
+// opts: { all, query, tags, owner, anchor, onQuery(검색어), onPick(key, 최상위 항목) }
 function openSearch(opts) {
   const thisYear = String(new Date().getFullYear());
   openFinder({
@@ -839,10 +839,10 @@ function openSearch(opts) {
     draw: (ui, query) => {
       opts.onQuery(query);
       const found = searchItems(opts.all, query);
-      for (const { key, it } of found.slice(0, FOUND_LIMIT)) {
+      for (const { key, it, top } of found.slice(0, FOUND_LIMIT)) {
         const b = ui.row(` is-${it.state ?? it.kind}`, () => {
           picker?.close();
-          opts.onPick(key, it);
+          opts.onPick(key, top);
         });
         const mark = b.createSpan({ cls: "journal-finder-mark" });
         const icon = { cancelled: "x", later: "arrow-right", up: "arrow-left" }[it.state];
@@ -1403,20 +1403,15 @@ async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = nu
         open.toggleClass("is-hidden", !store.file(folder, key));
         list.empty();
         list.removeClass("is-sorting"); // 끌어서 옮긴 뒤, 또는 끄는 중에 다시 그릴 때
-        const shown = showAll ? null : matching(items, tags);
-        const hidden = shown ? items.filter((it, i) => it.text && !shown.has(i)).length : 0;
+        const tops = topsOf(items);
+        const shown = showAll ? tops : tops.filter((t) => hasTag(t.it, tags));
+        const hidden = tops.length - shown.length;
         rest.toggleClass("is-hidden", !hidden);
         rest.setText(`다른 항목 ${hidden}개 보기`);
-        const levels = []; // 들여쓰기 → 단계
-        const wraps = []; // items 번호 → 그린 줄 (내용이 빈 항목은 없음)
+        const wraps = []; // items 번호 → 그린 줄 (하위 줄과 숨긴 항목은 없음)
+        for (const t of shown) wraps[t.at] = drawItem(list, key, t.it, t.subs.length);
         items.forEach((it, i) => {
-          while (levels.length && levels[levels.length - 1] >= it.indent) levels.pop();
-          const depth = levels.length;
-          levels.push(it.indent);
-          if (it.text && (!shown || shown.has(i))) wraps[i] = drawItem(list, key, it, depth);
-        });
-        items.forEach((it, i) => {
-          if (shown || !wraps[i] || !it.marker) return; // 목록 항목만 옮김. 숨긴 항목이 있을 수 있으면 옮기지 않음
+          if (!showAll || !wraps[i] || !it.marker) return; // 목록 항목만 옮김. 숨긴 항목이 있을 수 있으면 옮기지 않음
           const units = siblingsOf(items, i)
             .map((u) => ({ start: u.start, item: items[u.start], els: wraps.slice(u.start, u.end + 1).filter(Boolean) }))
             .filter((u) => u.els.length);
@@ -1429,8 +1424,8 @@ async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = nu
     return self;
   }
 
-  // 줄 왼쪽 손잡이: 끌거나 ↑↓ 키로 순서 변경 (k-cals 의 손잡이와 같게). 하위 항목은 함께 움직임
-  // units: 나란한 항목들 [{ item, els(하위까지 그린 줄들) }], i: 이 항목의 자리
+  // 줄 왼쪽 손잡이: 끌거나 ↑↓ 키로 순서 변경 (k-cals 의 손잡이와 같게)
+  // units: 나란한 항목들 [{ item, els(그린 줄들. 코드 블록은 여러 줄) }], i: 이 항목의 자리
   function gripButton(list, key, units, i) {
     const { item, els } = units[i];
     const grip = els[0].querySelector(".journal-row").createEl("button", {
@@ -1517,16 +1512,15 @@ async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = nu
     });
   }
 
-  function drawItem(list, key, it, depth) {
+  function drawItem(list, key, it, subs) {
     const wrap = list.createDiv({ cls: `journal-item is-${it.state ?? it.kind}` });
-    fillItem(wrap, key, it, depth);
+    fillItem(wrap, key, it, subs);
     return wrap;
   }
 
-  function fillItem(wrap, key, it, depth) {
+  function fillItem(wrap, key, it, subs) {
     const on = isSel(key, it);
     wrap.toggleClass("is-selected", on);
-    wrap.style.setProperty("--journal-depth", String(Math.min(depth, 5)));
     const row = wrap.createDiv({ cls: "journal-row" });
     const heading = it.kind === "text" && /^#{1,6}\s+(.*)$/.exec(it.text);
 
@@ -1552,6 +1546,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = nu
     for (const t of it.tags) {
       text.createSpan({ cls: "journal-tag", text: `#${t}` });
     }
+    if (subs) setIcon(text.createSpan({ cls: "journal-subs", attr: { role: "img", "aria-label": `하위 메모 ${subs}개 (문서에서 보기)` } }), "list-tree");
     const actions = actionsFor(key, it);
     if (!actions.length) return text.addClass("is-fixed");
     text.setAttrs({ role: "button", tabindex: "0", "aria-expanded": String(on) });
@@ -1572,7 +1567,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = nu
       const sure = a.mode === "delete" && sel.mode === "delete";
       const b = box.createEl("button", { cls: "journal-action" });
       setIcon(b.createSpan({ cls: "journal-action-icon" }), a.icon);
-      b.createSpan({ text: sure ? "한 번 더 누르면 삭제" : a.label });
+      b.createSpan({ text: sure ? (subs ? `한 번 더 누르면 하위 메모 ${subs}개까지 삭제` : "한 번 더 누르면 삭제") : a.label });
       b.toggleClass("is-danger", sure);
       if (a.mode === "month" || a.mode === "tag") b.setAttrs({ "aria-haspopup": "dialog", "aria-expanded": "false" });
       b.addEventListener("click", () => {
@@ -1739,23 +1734,6 @@ async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = nu
   vv?.addEventListener("resize", place);
 }
 
-// 필터에 맞는 항목과, 어디에 딸린 것인지 알 수 있게 그 위아래 항목 → Set(items 번호)
-function matching(items, tags) {
-  const shown = new Set();
-  items.forEach((it, i) => {
-    if (!hasTag(it, tags)) return;
-    shown.add(i);
-    for (let n = i + 1; n < items.length && items[n].indent > it.indent; n++) shown.add(n);
-    let { indent } = it;
-    for (let n = i - 1; n >= 0 && indent > 0; n--) {
-      if (items[n].indent >= indent) continue;
-      shown.add(n);
-      indent = items[n].indent;
-    }
-  });
-  return shown;
-}
-
 // 입력칸 높이를 글에 맞춤
 function fit(input) {
   input.style.height = "auto";
@@ -1807,6 +1785,6 @@ module.exports = class JournalPlugin extends Plugin {
 
 // 테스트용
 Object.assign(module.exports, {
-  splitTags, tagName, searchTags, searchItems, setTags, matching, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
+  splitTags, tagName, searchTags, searchItems, setTags, topsOf, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
   siblingsOf, reorderItem, Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

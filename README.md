@@ -273,7 +273,7 @@ Tags are the `#tag`s at the very end of an item. A `#tag` in the middle is plain
 - **Calendar:** each day shows a dot per item: blue ring to do, green done, gray memo. Cancelled and moved items aren't counted.
 - **Heatmap:** opens at `최근`, as many recent weeks as fit the block's width. `<` goes to this calendar year and earlier ones, `>` to next year and later ones. A year that doesn't fit scrolls sideways; you can drag it with the mouse. The more a day has (to-dos, done and memos together), the darker the blue. A day with none of these is gray: the more to-dos its month and year have, plus its own cancelled and moved ones, the darker. Both colors have five shades, relative to the busiest day shown: blue always gives that day the darkest shade, gray starts from the lightest when there are fewer than five.
 - **Search:** the magnifier button finds to-dos and memos in every note of the folder by their text, newest day first. Several words must all match. While a tag filter is on, only items with those tags are searched. Click a result to open its day with the item selected.
-- **Tag filter:** the button left of the view buttons. Pick one or more tags to count only items with at least one of them. The day popover then shows only those items, with the ones they are nested under or contain; `다른 항목 n개 보기` shows the rest. The filter isn't saved in the note and resets when Obsidian restarts.
+- **Tag filter:** the button left of the view buttons. Pick one or more tags to count only items with at least one of them. The day popover then shows only those items; `다른 항목 n개 보기` shows the rest. The filter isn't saved in the note and resets when Obsidian restarts.
 
 ### Day popover
 
@@ -282,8 +282,9 @@ Click a day to see that day, its month and its year, in that order.
 - **Checkbox:** switches between to do and done.
 - **Click an item** for what you can do with it. To-dos of a day can go to the month, the year or another date; those of a month to a date, another month or the year; those of a year to a date, a month or another year. You can also complete, cancel, edit and delete (click twice). Deleting the last thing in a note moves the note to the trash.
 - **Tags:** `태그` on an item lists every tag in the folder, most used first. Search, pick any number, or type a new name to add it (spaces become `_`). They are saved when the list closes.
-- **Order:** drag the handle on the left of an item, or focus it and press `↑` / `↓`. Nested items go along; an item stays in its note and under its parent.
-- **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Nested lines go along, except finished, cancelled or moved to-dos. Undoing a moved item only restores the original line; the copy in the target note stays.
+- **Nested lines** are neither listed nor counted. An icon after the item shows that it has some; open the note to read or edit them. They stay with their item when it is reordered, moved or deleted, and are otherwise left as they are. Search finds them and opens the item they belong to.
+- **Order:** drag the handle on the left of an item, or focus it and press `↑` / `↓`. An item stays in its note.
+- **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Undoing a moved item only restores the original line; the copy in the target note stays.
 - **Adding:** type at the bottom of a section and press `Enter`; `Shift+Enter` adds several lines. The icon on its left switches between to-do and memo. Text you haven't saved yet is saved when the popover closes; `Esc` discards it.
 
 ## Notes

@@ -278,6 +278,12 @@ function linesFromInput(value, kind) {
     });
 }
 
+// 필터 중에 적은 줄에 그 태그를 붙임. 여러 개를 골랐으면 어느 것인지 알 수 없어 그대로 둠
+function tagLines(lines, tags) {
+  if (tags.length !== 1) return lines;
+  return lines.map((l) => (hasTag(splitTags(l), tags) ? l : withTags(l, tags)));
+}
+
 // ─────────────────────────────── 블록 설정
 //   folder: area/diary
 //   week-start: 일
@@ -959,12 +965,10 @@ function createFeed(plugin, folder, year, state) {
       const all = !state.tags.length;
       let n = 0;
       for (const s of board.sections) {
-        // 오늘은 비어 있어도 적을 수 있게 보여줌. 필터 중에는 맞는 항목이 있는 문서만
-        const on = !!s.count || (all && !!s.input);
+        // 적는 칸이 있으면(오늘은 늘) 비어 있거나 필터에 맞는 항목이 없어도 보여줌
+        const on = !!s.count || !!s.input;
         s.el.toggleClass("is-hidden", !on);
-        s.add?.toggleClass("is-hidden", !all);
-        if (s.plus) s.plus.toggleClass("is-hidden", !all);
-        n += on;
+        n += all ? on : !!s.count;
       }
       empty.toggleClass("is-hidden", !!n);
       empty.setText(all ? "이 해에 적은 항목이 없어요." : "필터에 맞는 항목이 없어요.");
@@ -1483,6 +1487,9 @@ function createBoard(plugin, folder, body, opts) {
   let regrip = null; // 키로 순서를 바꾼 뒤 포커스를 되돌릴 손잡이 { key, line, until }
   let closed = false;
   let showAll = !opts.tags().length; // 필터로 숨긴 항목까지 보기
+  // 리스트에서 필터 중에 적은 항목은 태그가 달라도 필터를 바꾸기 전까지 보여줌 { tags, texts: "문서 키\n내용" }
+  let fresh = { tags: "", texts: new Set() };
+  const isFresh = (key, it) => fresh.tags === opts.tags().join(" ") && fresh.texts.has(`${key}\n${it.text}`);
   const isSel = (key, it) => sel?.key === key && sel.line === it.line && sel.raw === it.raw;
   // save: 고치던 글이 있으면 버리지 않고 저장
   const select = (next, save) => {
@@ -1557,11 +1564,16 @@ function createBoard(plugin, folder, body, opts) {
       });
       const submit = async () => {
         const value = input.value;
-        const lines = linesFromInput(value, addKind);
+        const picked = opts.tags();
+        const lines = tagLines(linesFromInput(value, addKind), picked);
         if (!lines.length) return true;
         input.value = "";
         fit(input);
-        showAll = true; // 태그 없이 적은 항목이 바로 숨지 않게
+        // 태그 없이 적은 항목이 바로 숨지 않게
+        if (picked.length > 1) showAll = true;
+        const tags = picked.join(" ");
+        if (fresh.tags !== tags) fresh = { tags, texts: new Set() };
+        for (const { it } of topsOf(parseDoc(lines.join("\n")))) fresh.texts.add(`${key}\n${it.text}`);
         const ok = await store.run(() => store.append(folder, key, lines));
         if (!ok && !input.value) input.value = value; // 저장 못 한 글은 되돌려 놓음
         plugin.refresh();
@@ -1604,7 +1616,7 @@ function createBoard(plugin, folder, body, opts) {
         list.empty();
         list.removeClass("is-sorting"); // 끌어서 옮긴 뒤, 또는 끄는 중에 다시 그릴 때
         const tops = topsOf(items);
-        const shown = all ? tops : tops.filter((t) => hasTag(t.it, tags));
+        const shown = all ? tops : tops.filter((t) => hasTag(t.it, tags) || isFresh(key, t.it));
         const hidden = tops.length - shown.length;
         this.count = shown.length;
         rest.toggleClass("is-hidden", !hidden || !opts.rest);
@@ -2036,6 +2048,6 @@ module.exports = class JournalPlugin extends Plugin {
 
 // 테스트용
 Object.assign(module.exports, {
-  splitTags, tagName, searchTags, searchItems, setTags, topsOf, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
+  splitTags, tagName, searchTags, searchItems, setTags, topsOf, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput, tagLines,
   siblingsOf, reorderItem, Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

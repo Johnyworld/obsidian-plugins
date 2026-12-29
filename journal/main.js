@@ -7,6 +7,12 @@ const VIEW_ALIAS = { calendar: "calendar", heatmap: "heatmap", 달력: "calendar
 const DEFAULT_FOLDER = "area/diary";
 const MAX_DOTS = 8; // 달력 한 칸에 보이는 점 수. 넘으면 +n
 const HEAT_MIN = 20; // 히트맵에서 가장 연한 색의 진하기(%)
+// '최근' 히트맵: 블록 안쪽 폭에 들어가는 만큼의 주. 칸 크기·간격은 styles.css .journal-heat-grid 와 같게
+const HEAT_CELL = 10;
+const HEAT_GAP = 3;
+const HEAT_DOW_W = 18; // 요일 이름 열 폭(대략)
+const HEAT_MAX_WEEKS = 53;
+const HEAT_MIN_WEEKS = 8;
 const STALE = "그 사이 문서가 바뀌어 고치지 못했어요. 다시 시도해 주세요.";
 
 // ─────────────────────────────── 문서 이름(키): "2026" | "2026-12" | "2026-12-01"
@@ -263,13 +269,13 @@ class Store {
     if (gen === this.gen) this.cache.set(file.path, { mtime, items });
     return items;
   }
-  // prefix("2026" 또는 "2026-12")에 드는 일 문서들 → Map(키 → 개수)
-  async counts(folder, prefix) {
+  // prefixes("2026" 또는 "2026-12" 의 목록)와 그 안에 드는 월·일 문서들 → Map(키 → 개수)
+  async counts(folder, prefixes) {
     const dir = this.app.vault.getAbstractFileByPath(folder);
     const keys = (dir?.children ?? [])
-      .filter((f) => f instanceof TFile && f.extension === "md" && f.basename.length === 10)
+      .filter((f) => f instanceof TFile && f.extension === "md")
       .map((f) => f.basename)
-      .filter((k) => k.startsWith(`${prefix}-`) && validKey(k));
+      .filter((k) => prefixes.some((p) => k === p || k.startsWith(`${p}-`)) && validKey(k));
     return new Map(await Promise.all(keys.map(async (k) => [k, countItems(await this.load(folder, k))])));
   }
 
@@ -370,7 +376,7 @@ let pop = null;
 function closePopover() {
   pop?.close();
 }
-const viewState = new Map(); // `${path}:${lineStart}` → { y, m }
+const viewState = new Map(); // `${path}:${lineStart}` → { y, m, heatYear(null이면 최근), heatWeeks }
 let addKind = "task"; // 새로 적을 종류: 마지막에 고른 것을 기억
 
 // ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달 (goal-dashboard 의 월 선택기와 같게)
@@ -479,6 +485,58 @@ function openMonthPicker(anchor, opts) {
   move(cursor, true);
 }
 
+// ─────────────────────────────── 히트맵 공통
+function heatWeeksFor(width) {
+  const n = Math.floor((width - HEAT_DOW_W + HEAT_GAP) / (HEAT_CELL + HEAT_GAP));
+  return Math.max(HEAT_MIN_WEEKS, Math.min(HEAT_MAX_WEEKS, n));
+}
+// year가 null이면 이번 주까지 최근 weeks주, 아니면 그 해 1월 1일 ~ 12월 31일
+function heatRange(year, weekStart, weeks, today = new Date()) {
+  if (year != null) return { from: new Date(year, 0, 1), to: new Date(year, 11, 31), label: `${year}년` };
+  const [y, m] = [today.getFullYear(), today.getMonth()];
+  const start = today.getDate() - ((today.getDay() - weekStart + 7) % 7); // 이번 주 첫날
+  return { from: new Date(y, m, start - (weeks - 1) * 7), to: new Date(y, m, start + 6), label: "최근" };
+}
+
+// 마우스로 끌어서 가로 스크롤 (5px 넘게 움직여야 끌기로 봄 → 그보다 짧으면 평소 클릭)
+// 터치는 브라우저 기본 스크롤을 그대로 씀
+const DRAG_SCROLL_PX = 5;
+function dragToScroll(scroll) {
+  scroll.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    if (scroll.scrollWidth <= scroll.clientWidth) return;
+    const sx = e.clientX, sl = scroll.scrollLeft;
+    let panning = false;
+    const onMove = (ev) => {
+      const dx = ev.clientX - sx;
+      if (!panning) {
+        if (Math.abs(dx) <= DRAG_SCROLL_PX) return;
+        panning = true;
+        scroll.addClass("is-panning");
+      }
+      ev.preventDefault();
+      scroll.scrollLeft = sl - dx;
+    };
+    const onUp = () => {
+      document.removeEventListener("pointermove", onMove, true);
+      document.removeEventListener("pointerup", onUp, true);
+      document.removeEventListener("pointercancel", onUp, true);
+      if (!panning) return;
+      scroll.removeClass("is-panning");
+      // 끌고 놓을 때 생기는 클릭이 팝오버 열기로 처리되지 않게 한 번 막음
+      const block = (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+      };
+      scroll.addEventListener("click", block, { capture: true, once: true });
+      setTimeout(() => scroll.removeEventListener("click", block, { capture: true }), 0);
+    };
+    document.addEventListener("pointermove", onMove, true);
+    document.addEventListener("pointerup", onUp, true);
+    document.addEventListener("pointercancel", onUp, true);
+  });
+}
+
 // ─────────────────────────────── 달력·히트맵
 function render(plugin, el, source, ctx) {
   const { store } = plugin;
@@ -486,7 +544,7 @@ function render(plugin, el, source, ctx) {
   const info = ctx.getSectionInfo(el);
   const sKey = `${ctx.sourcePath}:${info ? info.lineStart : "?"}`;
   const now = new Date();
-  const state = viewState.get(sKey) ?? { y: now.getFullYear(), m: now.getMonth() };
+  const state = viewState.get(sKey) ?? { y: now.getFullYear(), m: now.getMonth(), heatYear: null, heatWeeks: HEAT_MAX_WEEKS };
   viewState.set(sKey, state);
 
   const root = el.createDiv({ cls: "journal" });
@@ -517,11 +575,33 @@ function render(plugin, el, source, ctx) {
     document.addEventListener("pointercancel", up, true);
   });
 
+  // '최근' 보기: 폭이 바뀌어 들어가는 주 수가 달라지면 다시 그림
+  const measure = () => {
+    const cs = getComputedStyle(root);
+    const w = root.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    if (w <= 0) return false; // 아직 화면에 안 붙음
+    const weeks = heatWeeksFor(w);
+    const changed = weeks !== state.heatWeeks;
+    state.heatWeeks = weeks;
+    return changed;
+  };
+  const resize = new ResizeObserver(() => {
+    if (measure() && cfg.view === "heatmap" && state.heatYear == null) draw();
+  });
+  resize.observe(root);
+
+  const rangeNow = () => heatRange(state.heatYear, cfg.weekStart, state.heatWeeks);
   let turn = 0;
   async function draw() {
     const mine = ++turn;
-    const heat = cfg.view === "heatmap";
-    const counts = await store.counts(cfg.folder, heat ? `${state.y}` : `${state.y}-${pad(state.m + 1)}`);
+    let prefixes = [`${state.y}-${pad(state.m + 1)}`];
+    if (cfg.view === "heatmap") {
+      const { from, to } = rangeNow();
+      // 53주면 세 해에 걸칠 수 있어 사이의 해도 모두 넣음
+      prefixes = [];
+      for (let y = from.getFullYear(); y <= to.getFullYear(); y++) prefixes.push(`${y}`);
+    }
+    const counts = await store.counts(cfg.folder, prefixes);
     if (mine !== turn) return;
     waiting = pressed;
     if (!pressed) paint(counts);
@@ -529,17 +609,24 @@ function render(plugin, el, source, ctx) {
 
   function paint(counts) {
     const heat = cfg.view === "heatmap";
-    const scrollX = state.scrollFor === state.y ? root.querySelector(".journal-heat-scroll")?.scrollLeft : null;
+    const scrollX = state.scrollFor === state.heatYear ? root.querySelector(".journal-heat-scroll")?.scrollLeft : null;
     root.empty();
-    root.toggleClass("is-heatmap", heat);
-    drawHead(heat);
-    drawLegend(counts);
-    if (heat) drawHeatmap(counts, scrollX);
+    root.toggleClass("is-heatmap", heat); // 최대 폭이 달라지므로 폭을 재기 전에
+    if (heat) measure();
+    const range = heat ? rangeNow() : null;
+    // 합계와 진하기는 보고 있는 기간의 날만으로 셈
+    const days = [...counts].filter(
+      ([k]) => k.length === 10 && (!range || (k >= dateKey(range.from) && k <= dateKey(range.to)))
+    );
+    drawHead(range);
+    drawLegend(days);
+    if (heat) drawHeatmap(counts, days, range, scrollX);
     else drawCalendar(counts);
     markActive(root);
   }
 
-  function drawHead(heat) {
+  function drawHead(range) {
+    const heat = !!range;
     const { y, m } = state;
     const head = root.createDiv({ cls: "journal-head" });
     const nav = head.createDiv({ cls: "journal-nav" });
@@ -548,22 +635,34 @@ function render(plugin, el, source, ctx) {
       setIcon(b, icon);
       b.addEventListener("click", () => {
         closePopover();
-        const d = heat ? new Date(state.y + step, state.m, 1) : new Date(state.y, state.m + step, 1);
-        state.y = d.getFullYear();
-        state.m = d.getMonth();
+        if (heat) {
+          // … 작년 < 올해 < 최근 < 내년 …
+          const { heatYear } = state;
+          const ty = new Date().getFullYear();
+          if (heatYear == null) state.heatYear = step < 0 ? ty : ty + 1;
+          else if (heatYear === (step < 0 ? ty + 1 : ty)) state.heatYear = null;
+          else state.heatYear = heatYear + step;
+        } else {
+          const d = new Date(state.y, state.m + step, 1);
+          state.y = d.getFullYear();
+          state.m = d.getMonth();
+        }
         draw();
       });
     };
-    go("chevron-left", heat ? "이전 해" : "이전 달", -1);
-    nav.createSpan({ cls: "journal-title", text: heat ? `${y}년` : `${y}년 ${m + 1}월` });
-    go("chevron-right", heat ? "다음 해" : "다음 달", 1);
+    go("chevron-left", heat ? "이전" : "이전 달", -1);
+    nav.createSpan({ cls: "journal-title", text: heat ? range.label : `${y}년 ${m + 1}월` });
+    go("chevron-right", heat ? "다음" : "다음 달", 1);
     const t = new Date();
-    if (y !== t.getFullYear() || (!heat && m !== t.getMonth())) {
-      const b = nav.createEl("button", { cls: "journal-today-btn", text: "오늘" });
+    if (heat ? state.heatYear != null : y !== t.getFullYear() || m !== t.getMonth()) {
+      const b = nav.createEl("button", { cls: "journal-today-btn", text: heat ? "최근" : "오늘" });
       b.addEventListener("click", () => {
         closePopover();
-        state.y = t.getFullYear();
-        state.m = t.getMonth();
+        if (heat) state.heatYear = null;
+        else {
+          state.y = t.getFullYear();
+          state.m = t.getMonth();
+        }
         draw();
       });
     }
@@ -590,9 +689,9 @@ function render(plugin, el, source, ctx) {
   }
 
   // 보고 있는 기간의 합계 (점 모양 설명을 겸함)
-  function drawLegend(counts) {
+  function drawLegend(days) {
     const sum = { todo: 0, done: 0, memo: 0 };
-    for (const c of counts.values()) for (const k in sum) sum[k] += c[k];
+    for (const [, c] of days) for (const k in sum) sum[k] += c[k];
     const lg = root.createDiv({ cls: "journal-legend" });
     for (const [k, name] of [["todo", "할 일"], ["done", "한 일"], ["memo", "메모"]]) {
       const it = lg.createSpan({ cls: "journal-legend-item" });
@@ -636,9 +735,9 @@ function render(plugin, el, source, ctx) {
     }
   }
 
-  // 한 해: 한 열 = 한 주. 그날 적은 것(할 일 + 한 일 + 메모)이 많을수록 진하게
-  function drawHeatmap(counts, scrollX) {
-    const { y } = state;
+  // 한 열 = 한 주. 그날 적은 것(할 일 + 한 일 + 메모)이 많을수록 진하게
+  function drawHeatmap(counts, days, { from, to }, scrollX) {
+    const recent = state.heatYear == null;
     const scroll = root.createDiv({ cls: "journal-heat-scroll" });
     const grid = scroll.createDiv({ cls: "journal-heat-grid" });
     for (let r = 0; r < 7; r++) {
@@ -646,15 +745,23 @@ function render(plugin, el, source, ctx) {
       grid.createDiv({ cls: "journal-heat-dow", text: dow % 2 ? DOW_NAMES[dow] : "" }).style.gridRow = String(r + 2);
     }
     const total = (c) => (c ? c.todo + c.done + c.memo : 0);
-    const max = Math.max(1, ...[...counts.values()].map(total));
-    const lead = (new Date(y, 0, 1).getDay() - cfg.weekStart + 7) % 7;
+    const max = Math.max(1, ...days.map(([, c]) => total(c)));
+    const lead = (from.getDay() - cfg.weekStart + 7) % 7;
     const tKey = todayKey();
     let todayCell = null;
+    let firstLabel = 0; // 첫 월 이름이 놓인 열
     for (let i = 0; ; i++) {
-      const d = new Date(y, 0, 1 + i);
-      if (d.getFullYear() !== y) break;
+      const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i);
+      if (d > to) break;
       const col = String(Math.floor((lead + i) / 7) + 2);
-      if (d.getDate() === 1) grid.createDiv({ cls: "journal-heat-month", text: `${d.getMonth() + 1}월` }).style.gridColumn = col;
+      if (d.getDate() === 1) {
+        firstLabel ||= +col;
+        // '최근'에서는 해가 바뀌는 곳을 알 수 있게 1월 대신 연도
+        const text = recent && d.getMonth() === 0 ? `${d.getFullYear()}` : `${d.getMonth() + 1}월`;
+        const lb = grid.createDiv({ cls: "journal-heat-month", text });
+        lb.style.gridColumn = col;
+        lb.toggleClass("is-end", to - d < 14 * 86400000); // 끝 열에서는 글자가 밖으로 넘쳐 스크롤이 생기지 않게
+      }
       const k = dateKey(d);
       const n = total(counts.get(k));
       const cell = grid.createDiv({
@@ -670,10 +777,15 @@ function render(plugin, el, source, ctx) {
       } else if (k > tKey) cell.addClass("is-future");
       if (k === tKey) (todayCell = cell).addClass("is-today");
     }
+    // 첫 달이 중간부터 보일 때: 다음 달 이름과 겹치지 않을 만큼 떨어져 있으면 이름을 붙임
+    if (!firstLabel || firstLabel >= 5)
+      grid.createDiv({ cls: "journal-heat-month", text: `${from.getMonth() + 1}월` }).style.gridColumn = "2";
+    dragToScroll(scroll);
     // 폭이 모자라면 옆으로 스크롤: 올해는 오늘이 보이게 열고, 그 뒤로는 보던 자리를 유지
-    state.scrollFor = y;
+    state.scrollFor = state.heatYear;
     const place = () => {
-      if (scrollX != null) scroll.scrollLeft = scrollX;
+      if (recent) scroll.scrollLeft = scroll.scrollWidth;
+      else if (scrollX != null) scroll.scrollLeft = scrollX;
       else if (todayCell) scroll.scrollLeft = todayCell.offsetLeft - scroll.clientWidth / 2;
     };
     if (scroll.isConnected) place();
@@ -685,6 +797,7 @@ function render(plugin, el, source, ctx) {
   child.onload = () => plugin.views.add(view);
   child.onunload = () => {
     plugin.views.delete(view);
+    resize.disconnect();
     if (pop?.owner === root) closePopover();
   };
   ctx.addChild(child);
@@ -1082,5 +1195,5 @@ module.exports = class JournalPlugin extends Plugin {
 // 테스트용
 Object.assign(module.exports, {
   parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
-  Store, parseSource, actionsFor, suggestTarget, validKey, labelOf, render,
+  Store, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

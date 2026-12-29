@@ -198,11 +198,14 @@
   position: relative; /* 오늘 칸 위치(offsetLeft)의 기준 */
   overflow-x: auto;
   scrollbar-width: none;
-  margin: 0 -3px;
-  padding: 3px; /* 칸 아웃라인이 가장자리에서 잘리지 않게 */
+  margin: 0 -4px;
 }
 .journal-heat-scroll::-webkit-scrollbar {
   display: none;
+}
+.journal-heat-scroll.is-panning,
+.journal-heat-scroll.is-panning * {
+  cursor: grabbing !important;
 }
 .journal-heat-grid {
   display: grid;
@@ -210,7 +213,9 @@
   grid-template-rows: auto repeat(7, 10px);
   grid-auto-columns: 10px;
   gap: 3px;
+  box-sizing: content-box;
   width: max-content;
+  padding: 4px; /* 칸 아웃라인(3px)이 가장자리에서 잘리지 않게. 폭이 소수점이라 1px 여유를 둠 */
   user-select: none;
 }
 .journal-heat-month {
@@ -220,6 +225,11 @@
   font-size: 10px;
   line-height: 1.4;
   color: var(--text-faint);
+}
+.journal-heat-month.is-end {
+  display: flex;
+  justify-content: flex-end; /* 칸 오른쪽 끝에 맞추고 왼쪽으로 넘침 */
+  justify-self: end;
 }
 .journal-heat-dow {
   grid-column: 1;

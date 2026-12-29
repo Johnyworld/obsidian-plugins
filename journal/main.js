@@ -1248,6 +1248,7 @@ function render(plugin, el, source, ctx) {
       };
       return () => openTagPicker({ label: "태그 필터", all, value: state.tags, owner: root, anchor, onChange });
     });
+    seg.createSpan({ cls: "journal-seg-divider", attr: { "aria-hidden": "true" } });
     for (const [v, icon, label] of [
       ["calendar", "calendar-days", "달력"],
       ["heatmap", "layout-grid", "히트맵"],

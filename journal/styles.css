@@ -106,8 +106,13 @@
 .journal .journal-seg .journal-seg-btn.is-active {
   color: var(--text-normal);
 }
-.journal .journal-seg .journal-tool-tags {
-  margin-right: 4px;
+.journal-seg-divider {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--background-modifier-border);
 }
 .journal .journal-seg .journal-tool-tags.is-on {
   color: var(--text-accent);
@@ -912,6 +917,21 @@
 .is-mobile .journal-btn,
 .is-mobile .journal .journal-seg .journal-seg-btn {
   padding: 6px;
+}
+/* 달력 헤더가 한 줄에 들어가게 */
+.is-mobile .journal-head {
+  gap: 4px;
+}
+.is-mobile .journal-seg {
+  gap: 0;
+}
+.is-mobile .journal-seg-divider {
+  margin: 0;
+}
+/* 날짜 옆 버튼은 줄 높이를 거의 그대로 두고 누르는 자리만 넓힘 */
+.is-mobile .journal-sec-head .journal-btn {
+  margin: -4px 0;
+  padding: 10px;
 }
 .is-mobile .journal-cell {
   min-height: 48px;

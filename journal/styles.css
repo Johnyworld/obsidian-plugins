@@ -346,7 +346,8 @@
 .journal-sec {
   padding: 8px;
 }
-.journal-sec + .journal-sec {
+/* 앞에 보이는 날짜가 있을 때만. 숨긴 것만 있으면 목록 위쪽 선과 겹쳐 두꺼워짐 */
+.journal-sec:not(.is-hidden) ~ .journal-sec {
   border-top: 1px solid var(--background-modifier-border);
 }
 .journal-sec-head {

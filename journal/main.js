@@ -171,6 +171,50 @@ function removeItem(text, item) {
   return lines.join("\n");
 }
 
+// at 번째 항목과 나란한(같은 부모 아래) 항목들을 하위 줄까지 묶음 → [{ start, end }] (items 번호, end 포함)
+// 코드 블록은 사이에 끼워 넣지 못하게 통째로 한 묶음
+function siblingsOf(items, at) {
+  let from = at;
+  while (from > 0 && items[from - 1].indent >= items[at].indent) from--;
+  const parent = from > 0 ? items[from - 1].indent : -1;
+  const units = [];
+  for (let i = from; i < items.length && items[i].indent > parent; ) {
+    let end = i;
+    while (end + 1 < items.length && (items[end + 1].indent > items[i].indent || (items[end].fixed && items[end + 1].fixed))) end++;
+    units.push({ start: i, end });
+    i = end + 1;
+  }
+  return units;
+}
+
+// 순서 바꾸기: 항목을 하위 줄과 함께 나란한 항목 anchor 의 앞(뒤)으로 → { text, line(옮긴 뒤의 줄 번호) }
+function reorderItem(text, item, anchor, after) {
+  const items = parseDoc(text);
+  const find = (x) => {
+    const f = locate(text, x);
+    return f ? items.findIndex((y) => y.line === f.it.line) : -1;
+  };
+  const a = find(item);
+  const b = find(anchor);
+  if (a < 0 || b < 0) return null;
+  const units = siblingsOf(items, a);
+  const me = units.find((u) => u.start === a);
+  const to = units.find((u) => u.start === b);
+  if (!me || !to || me === to) return null;
+  const lines = text.split(/\r?\n/);
+  const first = items[me.start].line;
+  const count = items[me.end].line - first + 1;
+  let at = after ? items[to.end].line + 1 : items[to.start].line;
+  let chunk = lines.splice(first, count);
+  if (at > first) at -= count;
+  // 들여쓰기가 조금 다른 이웃 옆으로 가도 그 아래로 딸려 들어가지 않게 맞춤
+  const { ws } = items[a];
+  const next = items[b].marker ? items[b].ws : ws;
+  if (next !== ws) chunk = chunk.map((l) => (l.startsWith(ws) && l.trim() ? next + l.slice(ws.length) : l));
+  lines.splice(at, 0, ...chunk);
+  return { text: lines.join(text.includes("\r\n") ? "\r\n" : "\n"), line: at };
+}
+
 // 옮길 줄들: 할 일과 그 아래 줄. 이미 끝냈거나 취소·이동한 하위 할 일은 원래 문서에만 남김
 function linesToMove(text, item) {
   const f = locate(text, item);
@@ -877,6 +921,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
 
   let sel = null; // 고른 항목 { key, line, raw, mode }
   let editor = null; // 수정 중인 입력칸 { commit }
+  let regrip = null; // 키로 순서를 바꾼 뒤 포커스를 되돌릴 손잡이 { key, line, until }
   let closed = false;
   const isSel = (key, it) => sel?.key === key && sel.line === it.line && sel.raw === it.raw;
   const select = (next) => {
@@ -955,21 +1000,125 @@ async function openPopover(plugin, folder, owner, dayKey, rect) {
       draw: () => {
         open.toggleClass("is-hidden", !store.file(folder, key));
         list.empty();
+        list.removeClass("is-sorting"); // 끌어서 옮긴 뒤, 또는 끄는 중에 다시 그릴 때
         const levels = []; // 들여쓰기 → 단계
-        for (const it of items) {
+        const wraps = []; // items 번호 → 그린 줄 (내용이 빈 항목은 없음)
+        items.forEach((it, i) => {
           while (levels.length && levels[levels.length - 1] >= it.indent) levels.pop();
           const depth = levels.length;
           levels.push(it.indent);
-          if (it.text) drawItem(list, key, it, depth);
-        }
+          if (it.text) wraps[i] = drawItem(list, key, it, depth);
+        });
+        items.forEach((it, i) => {
+          if (!wraps[i] || !it.marker) return; // 목록 항목만 옮김
+          const units = siblingsOf(items, i)
+            .map((u) => ({ start: u.start, item: items[u.start], els: wraps.slice(u.start, u.end + 1).filter(Boolean) }))
+            .filter((u) => u.els.length);
+          const me = units.findIndex((u) => u.start === i);
+          if (me >= 0 && units.length > 1) gripButton(list, key, units, me);
+        });
+        sec.toggleClass("has-grips", !!list.querySelector(".journal-grip")); // 손잡이가 없으면 왼쪽 자리도 없앰
       },
     };
     return self;
   }
 
+  // 줄 왼쪽 손잡이: 끌거나 ↑↓ 키로 순서 변경 (k-cals 의 손잡이와 같게). 하위 항목은 함께 움직임
+  // units: 나란한 항목들 [{ item, els(하위까지 그린 줄들) }], i: 이 항목의 자리
+  function gripButton(list, key, units, i) {
+    const { item, els } = units[i];
+    const grip = els[0].querySelector(".journal-row").createEl("button", {
+      cls: "journal-grip clickable-icon",
+      attr: { type: "button", "aria-label": "순서 바꾸기" },
+    });
+    setIcon(grip, "grip-vertical");
+    // 저장되면 새 순서로 다시 그려짐. 그 전에 옛 순서로 그리면 깜빡이므로 select 를 거치지 않음
+    const move = async (to, byKey) => {
+      picker?.close();
+      sel = null;
+      regrip = null;
+      await store.run(() =>
+        store.edit(folder, key, (t) => {
+          const r = reorderItem(t, item, units[to].item, to > i);
+          if (r && byKey) regrip = { key, line: r.line, until: Date.now() + 1000 };
+          return r?.text;
+        })
+      );
+      plugin.refresh();
+    };
+    if (regrip?.key === key && regrip.line === item.line && Date.now() < regrip.until) {
+      setTimeout(() => grip.isConnected && grip.focus(), 0);
+    }
+    grip.addEventListener("keydown", (e) => {
+      const to = i + (e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0);
+      if (to === i) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (editor) return void editor.commit();
+      if (units[to]) move(to, true);
+    });
+
+    // 모바일에서 사이드바 열기 제스처로 넘어가지 않도록
+    for (const t of ["touchstart", "touchmove"]) grip.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      if (editor) return void editor.commit(); // 고치던 글을 먼저 저장
+      regrip = null;
+      const rects = units.map((u) => ({
+        top: u.els[0].getBoundingClientRect().top,
+        bottom: u.els[u.els.length - 1].getBoundingClientRect().bottom,
+      }));
+      const height = rects[i].bottom - rects[i].top;
+      let to = i;
+      for (const x of els) x.addClass("is-dragging");
+      list.addClass("is-sorting");
+      const onMove = (m) => {
+        if (m.pointerId !== e.pointerId) return;
+        if (!grip.isConnected) return stop(); // 끄는 중에 다시 그려짐
+        m.preventDefault();
+        const dy = Math.max(
+          rects[0].top - rects[i].top,
+          Math.min(rects[rects.length - 1].bottom - rects[i].bottom, m.clientY - e.clientY)
+        );
+        const top = rects[i].top + dy;
+        const bottom = rects[i].bottom + dy;
+        // 끄는 항목의 끝이 다른 항목의 가운데를 넘으면 그 자리로
+        const mid = (r) => (r.top + r.bottom) / 2;
+        to = i + rects.filter((r, n) => n > i && bottom > mid(r)).length - rects.filter((r, n) => n < i && top < mid(r)).length;
+        units.forEach((u, n) => {
+          const shift = n === i ? dy : n > i && n <= to ? -height : n < i && n >= to ? height : 0;
+          for (const x of u.els) x.style.transform = shift ? `translateY(${shift}px)` : "";
+        });
+      };
+      const stop = () => {
+        document.removeEventListener("pointermove", onMove, true);
+        document.removeEventListener("pointerup", onUp, true);
+        document.removeEventListener("pointercancel", onUp, true);
+      };
+      const onUp = (u) => {
+        if (u.pointerId !== e.pointerId) return;
+        stop();
+        if (!grip.isConnected) return;
+        if (u.type === "pointerup" && to !== i) return void move(to);
+        for (const x of els) x.removeClass("is-dragging");
+        list.removeClass("is-sorting");
+        for (const x of units.flatMap((v) => v.els)) x.style.transform = "";
+      };
+      document.addEventListener("pointermove", onMove, true);
+      document.addEventListener("pointerup", onUp, true);
+      document.addEventListener("pointercancel", onUp, true);
+    });
+  }
+
   function drawItem(list, key, it, depth) {
-    const on = isSel(key, it);
     const wrap = list.createDiv({ cls: `journal-item is-${it.state ?? it.kind}` });
+    fillItem(wrap, key, it, depth);
+    return wrap;
+  }
+
+  function fillItem(wrap, key, it, depth) {
+    const on = isSel(key, it);
     wrap.toggleClass("is-selected", on);
     wrap.style.setProperty("--journal-depth", String(Math.min(depth, 5)));
     const row = wrap.createDiv({ cls: "journal-row" });
@@ -1212,5 +1361,5 @@ module.exports = class JournalPlugin extends Plugin {
 // 테스트용
 Object.assign(module.exports, {
   parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput,
-  Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
+  siblingsOf, reorderItem, Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

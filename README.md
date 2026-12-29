@@ -276,6 +276,7 @@ Click a day to see that day, its month and its year, in that order.
 
 - **Checkbox:** switches between to do and done.
 - **Click an item** for what you can do with it. To-dos of a day can go to the month, the year or another date; those of a month to a date, another month or the year; those of a year to a date, a month or another year. You can also complete, cancel, edit and delete (click twice). Deleting the last thing in a note moves the note to the trash.
+- **Order:** drag the handle on the left of an item, or focus it and press `↑` / `↓`. Nested items go along; an item stays in its note and under its parent.
 - **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Nested lines go along, except finished, cancelled or moved to-dos. Undoing a moved item only restores the original line; the copy in the target note stays.
 - **Adding:** type at the bottom of a section and press `Enter`; `Shift+Enter` adds several lines. The icon on its left switches between to-do and memo. Text you haven't saved yet is saved when the popover closes; `Esc` discards it.
 

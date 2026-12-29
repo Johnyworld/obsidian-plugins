@@ -310,6 +310,12 @@
 }
 
 /* 항목 */
+.journal-sec {
+  --journal-left: 6px;
+}
+.journal-sec.has-grips {
+  --journal-left: 20px; /* 순서 손잡이 자리 */
+}
 .journal-item {
   padding-left: calc(var(--journal-depth) * 18px);
   border-radius: var(--radius-s);
@@ -322,7 +328,49 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 0 6px;
+  padding: 0 6px 0 var(--journal-left);
+}
+.journal-row {
+  position: relative;
+}
+/* 순서 손잡이 */
+.journal-pop .journal-grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-faint);
+  cursor: grab;
+  touch-action: none; /* 끌 때 화면이 스크롤되지 않게 */
+}
+.journal-pop .journal-grip:is(:hover, :active) {
+  background: none;
+  color: var(--text-faint);
+}
+.journal-pop .journal-grip:is(:hover, :active) svg {
+  opacity: var(--icon-opacity);
+}
+.journal-grip svg {
+  width: 14px;
+  height: 14px;
+}
+.journal-list.is-sorting {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.journal-list.is-sorting .journal-item {
+  transition: transform 0.12s;
+}
+.journal-list.is-sorting .journal-item.is-dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--background-secondary);
+  transition: none;
+}
+.journal-item.is-dragging .journal-grip {
+  cursor: grabbing;
 }
 .journal-pop .journal-check,
 .journal-mark,
@@ -402,7 +450,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 2px 6px 8px 30px;
+  padding: 2px 6px 8px calc(var(--journal-left) + 24px);
 }
 .journal-pop .journal-actions .journal-action {
   display: inline-flex;
@@ -598,6 +646,9 @@
 }
 .is-mobile .journal-text {
   padding: 7px 0;
+}
+.is-mobile .journal-pop .journal-grip {
+  height: 34px;
 }
 .is-mobile .journal-pop .journal-check,
 .is-mobile .journal-mark,

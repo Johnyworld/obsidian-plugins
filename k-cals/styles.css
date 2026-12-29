@@ -661,11 +661,15 @@ div.k-cals-row-amount {
   padding: 0 14px;
   border-radius: 8px; /* habit-calendar 의 새 습관 버튼과 같게 */
 }
-.is-mobile .k-cals .k-cals-row,
 .is-mobile .k-cals-modal .k-cals-item,
 .is-mobile .k-cals-buttons > button,
 .is-mobile .k-cals-seg > button {
   min-height: 44px;
+}
+/* 하루 목록: 줄 사이가 벌어져 보이지 않게 줄과 버튼을 모두 34px 로 */
+.is-mobile .k-cals .k-cals-row {
+  min-height: 34px;
+  padding-block: 0;
 }
 /* 창을 위에 붙이고 키보드 위 높이 안에 맞춤 */
 .is-mobile .k-cals-modal-wrap {
@@ -688,7 +692,7 @@ div.k-cals-row-amount {
   font-size: 16px;
 }
 .is-mobile .k-cals .k-cals-stepper {
-  height: 38px;
+  height: 34px;
 }
 .is-mobile .k-cals .k-cals-stepper .k-cals-btn {
   width: 40px;
@@ -701,13 +705,17 @@ div.k-cals-row-amount {
   height: 36px;
   line-height: 36px;
 }
+.is-mobile .k-cals .k-cals-row .k-cals-ghost {
+  height: 34px;
+  line-height: 34px;
+}
 .is-mobile .k-cals .k-cals-grip {
   width: 28px;
-  height: 40px;
+  height: 34px;
 }
 .is-mobile .k-cals .k-cals-del {
   width: 36px;
-  height: 40px;
+  height: 34px;
 }
 
 /* ───────── 좁은 화면의 하루 목록: 한 줄에 `이름  ‹ 1 ›  300(10)  ×`

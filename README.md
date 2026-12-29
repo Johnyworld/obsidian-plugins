@@ -284,11 +284,11 @@ Tags are the `#tag`s at the very end of an item. A `#tag` in the middle is plain
 Click a day to see that day, its month and its year, in that order.
 
 - **Checkbox:** switches between to do and done.
-- **Click an item** for what you can do with it. To-dos of a day can go to the month, the year or another date; those of a month to a date, another month or the year; those of a year to a date, a month or another year. You can also complete, cancel, edit and delete (click twice). Deleting the last thing in a note moves the note to the trash.
+- **Click an item** for what you can do with it. To-dos of a day can go to the month, the year or another date; those of a month to a date, another month or the year; those of a year to a date, a month or another year. `완료 후 이어서` is for a to-do that is done for the day but not finished: it checks the to-do off and adds a new copy to the date you pick. A done to-do has the same thing as `이어서`. You can also complete, cancel, edit and delete (click twice). Deleting the last thing in a note moves the note to the trash.
 - **Tags:** `태그` on an item lists every tag in the folder, most used first. Search, pick any number, or type a new name to add it (spaces become `_`). They are saved when the list closes.
 - **Nested lines** are neither listed nor counted. An icon after the item shows that it has some. Click the item to read them, five lines at first and the rest with `더보기`; open the note to edit them. They stay with their item when it is reordered, moved or deleted, and are otherwise left as they are. Search finds them and opens the item they belong to.
 - **Order:** drag the handle on the left of an item, or focus it and press `↑` / `↓`. An item stays in its note.
-- **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Undoing a moved item only restores the original line; the copy in the target note stays.
+- **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Undoing a moved item only restores the original line; the copy in the target note stays. `완료 후 이어서` copies the same way, nested lines included, but leaves the original done.
 - **Adding:** type at the bottom of a section and press `Enter`; `Shift+Enter` adds several lines. The icon on its left switches between to-do and memo. Text you haven't saved yet is saved when the popover closes; `Esc` discards it.
 
 ## Shared code

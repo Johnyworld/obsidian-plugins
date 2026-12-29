@@ -435,13 +435,20 @@ class Store {
     await vault.create(this.path(folder, key), appendLines("", lines));
     this.forget(this.path(folder, key));
   }
+  move(folder, from, item, to) {
+    return this.copy(folder, from, item, to, rankOf(to) > rankOf(from) ? "up" : "later");
+  }
+  // 완료 후 이어서: 원래 항목은 완료로 두고(이미 완료면 그대로) 새 할 일로 한 번 더 적음
+  continue(folder, from, item, to) {
+    return this.copy(folder, from, item, to, "done");
+  }
   // 새 문서에 먼저 적고 나서 원래 줄에 표시 (중간에 실패해도 내용이 사라지지 않게)
-  async move(folder, from, item, to) {
+  async copy(folder, from, item, to, state) {
     const file = this.file(folder, from);
     const lines = file && linesToMove(await this.app.vault.read(file), item);
     if (!lines) throw new Error(STALE);
     await this.append(folder, to, lines);
-    const state = rankOf(to) > rankOf(from) ? "up" : "later";
+    if (item.state === state) return;
     try {
       await this.edit(folder, from, (text) => setState(text, item, state));
     } catch (e) {
@@ -1623,7 +1630,8 @@ function actionsFor(key, it) {
   if (it.kind === "memo") return [{ icon: "check-square", label: "할 일로 바꾸기", act: "task" }, tag, edit, del];
   if (it.kind === "text") return [tag, edit, del];
   if (!it.text) return [edit, del];
-  if (it.state === "done") return [{ icon: "undo-2", label: "할 일로", state: "todo" }, tag, edit, del];
+  const go = (label) => ({ icon: "redo-2", label, mode: "continue" });
+  if (it.state === "done") return [{ icon: "undo-2", label: "할 일로", state: "todo" }, go("이어서"), tag, edit, del];
   if (it.state !== "todo") return [{ icon: "undo-2", label: "할 일로 되돌리기", state: "todo" }, tag, del];
   const [y, m] = key.split("-");
   const toMonth = { icon: "arrow-left", label: `${labelOf(`${y}-${m}`, true)} 할 일로`, to: `${y}-${m}` };
@@ -1636,6 +1644,7 @@ function actionsFor(key, it) {
   ][rankOf(key)];
   return [
     { icon: "check", label: "완료", state: "done" },
+    go("완료 후 이어서"),
     ...moves,
     { icon: "x", label: "취소", state: "cancelled" },
     tag,
@@ -1688,6 +1697,10 @@ function createBoard(plugin, folder, body, opts) {
   };
   const moveTo = (key, it, to) =>
     run(() => store.move(folder, key, it, to)).then((ok) => ok && new Notice(`${labelOf(to, true)}${to.length === 4 ? "으로" : "로"} 옮겼어요.`));
+  const continueTo = (key, it, to) =>
+    run(() => store.continue(folder, key, it, to)).then(
+      (ok) => ok && new Notice(`${it.state === "done" ? "" : "완료하고 "}${labelOf(to, true)}에 이어서 적었어요.`)
+    );
 
   const sections = [];
 
@@ -2060,18 +2073,20 @@ function createBoard(plugin, folder, body, opts) {
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
+  // mode: date | year (옮기기), continue (완료 후 이어서 할 날짜)
   function drawPicker(box, key, it, mode) {
+    const year = mode === "year";
     const input = box.createEl("input", {
       cls: "journal-picker",
-      attr: { type: mode === "year" ? "number" : mode, "aria-label": { date: "날짜", year: "연도" }[mode] },
+      attr: { type: year ? "number" : "date", "aria-label": year ? "연도" : mode === "continue" ? "이어서 할 날짜" : "날짜" },
     });
     input.value = suggestTarget(key, mode);
-    const ok = box.createEl("button", { cls: "journal-action is-cta", text: "보내기" });
+    const ok = box.createEl("button", { cls: "journal-action is-cta", text: mode === "continue" ? "이어서" : "보내기" });
     const back = box.createEl("button", { cls: "journal-action", text: "뒤로" });
-    const len = { date: 10, year: 4 }[mode];
+    const len = year ? 4 : 10;
     const valid = () => input.value.length === len && validKey(input.value) && input.value !== key;
     const check = () => (ok.disabled = !valid());
-    const submit = () => valid() && moveTo(key, it, input.value);
+    const submit = () => valid() && (mode === "continue" ? continueTo : moveTo)(key, it, input.value);
     input.addEventListener("input", check);
     onEnter(input, submit);
     ok.addEventListener("click", submit);

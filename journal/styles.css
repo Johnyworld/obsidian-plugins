@@ -71,7 +71,7 @@
   min-width: 108px; /* 날짜가 바뀌어도 > 버튼이 제자리에 있게 */
 }
 /* 데이뷰: 날짜는 헤더에, 문서 버튼은 합계 줄에 */
-.journal.is-day .journal-sec-head {
+.journal.is-day .journal-sec:first-child .journal-sec-head {
   display: none;
 }
 .journal .journal-legend-open {

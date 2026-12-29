@@ -1029,7 +1029,7 @@ function dragToScroll(scroll) {
 }
 
 // ─────────────────────────────── 리스트 보기: 한 해의 문서를 날짜 순으로 (최신이 아래). 높이는 styles.css .journal-feed
-// 데이뷰도 함께 씀. scope: "2026"(그 해의 문서 모두) 또는 "2026-12-01"(그날만)
+// 데이뷰도 함께 씀. scope: "2026"(그 해의 문서 모두) 또는 "2026-12-01"(팝오버처럼 그날, 그달, 그해 순)
 // state.feedAt: 보던 자리 { scope, top }. 블록이 다시 그려져도 유지하고, 없으면 오늘(지난해는 맨 끝)이 보이게 엶
 function createFeed(plugin, folder, scope, state) {
   const { store } = plugin;
@@ -1112,10 +1112,10 @@ function createFeed(plugin, folder, scope, state) {
     today,
     place,
     load: async () => {
-      const keys = new Set(oneDay ? [scope] : store.keys(folder).filter((k) => k.slice(0, 4) === scope));
+      const keys = new Set(oneDay ? [scope, scope.slice(0, 7), scope.slice(0, 4)] : store.keys(folder).filter((k) => k.slice(0, 4) === scope));
       if (!oneDay && today.startsWith(scope)) keys.add(today);
       for (const s of board.sections) keys.delete(s.key);
-      for (const k of [...keys].sort()) board.add(k, { add: oneDay || k === today || "toggle" }, true);
+      for (const k of oneDay ? keys : [...keys].sort()) board.add(k, { add: oneDay || k === today || "toggle" }, !oneDay);
       await board.load();
     },
     draw: () => {
@@ -1432,10 +1432,7 @@ function render(plugin, el, source, ctx) {
     if (cfg.view === "day") {
       goDay(day);
       await draw();
-      if (key === day) return feed?.show(found);
-      // 월·연 문서는 데이뷰에 없으므로 그날의 팝오버로
-      const title = root.querySelector(".journal-title");
-      return title && openPopover(plugin, cfg.folder, root, day, title.getBoundingClientRect(), state.tags, found);
+      return feed?.show(found);
     }
     await draw();
     const cell = root.querySelector(`[data-k="${day}"]`);
@@ -1456,7 +1453,7 @@ function render(plugin, el, source, ctx) {
       it.createSpan({ cls: "journal-legend-count", text: String(sum[k]) });
     }
     if (state.tags.length) lg.createSpan({ cls: "journal-legend-tags", text: state.tags.map((t) => `#${t}`).join(" ") });
-    // 데이뷰는 날짜가 헤더에 있어 목록의 날짜 줄을 숨기므로, 문서 버튼을 여기에
+    // 데이뷰는 날짜가 헤더에 있어 목록의 날짜 줄을 숨기므로, 그날의 문서 버튼을 여기에
     if (cfg.view !== "day" || !store.file(cfg.folder, dayNow())) return;
     const open = lg.createEl("button", { cls: "journal-btn journal-legend-open clickable-icon", attr: { "aria-label": "문서 열기" } });
     setIcon(open, "file-text");

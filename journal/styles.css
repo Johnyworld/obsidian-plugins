@@ -50,7 +50,7 @@
   color: var(--text-normal);
 }
 .journal button.journal-title {
-  height: 24px;
+  height: 22px; /* 제목이 버튼이 아닌 보기와 헤더 높이가 같게 (보기 버튼 높이) */
   padding: 0 4px;
   border: none;
   background: none;
@@ -62,10 +62,23 @@
   background: var(--background-modifier-hover);
 }
 .is-mobile .journal button.journal-title {
-  height: 32px;
+  height: 28px;
 }
 .journal:is(.is-heatmap, .is-list) .journal-title {
   min-width: 64px;
+}
+.journal.is-day .journal-title {
+  min-width: 108px; /* 날짜가 바뀌어도 > 버튼이 제자리에 있게 */
+}
+/* 데이뷰: 날짜는 헤더에, 문서 버튼은 합계 줄에 */
+.journal.is-day .journal-sec-head {
+  display: none;
+}
+.journal .journal-legend-open {
+  margin: -4px 0 -4px auto; /* 합계 줄이 높아지지 않게 */
+}
+.is-mobile .journal .journal-legend-open {
+  margin-block: -8px;
 }
 .journal-btn {
   padding: 2px;
@@ -774,8 +787,50 @@
   padding: 0 8px;
   font-size: var(--font-ui-smaller);
 }
+/* 날짜 선택기 */
+.journal-months.is-days .journal-months-grid {
+  grid-template-columns: repeat(7, 1fr);
+  grid-template-rows: 22px;
+  grid-auto-rows: 32px;
+  row-gap: 2px;
+  min-height: 226px; /* 여섯 주. 달마다 창 높이가 달라지지 않게 */
+}
+.journal-months.is-days .journal-months-grid button {
+  height: 32px;
+}
+.journal-months.is-days .journal-months-head button.journal-months-year {
+  width: auto;
+  padding: 0 8px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+}
+.journal-months.is-days .journal-months-head button.journal-months-year:hover {
+  background: var(--background-modifier-hover);
+}
+.journal-days-dow {
+  align-self: center;
+  text-align: center;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
+}
+.journal-days-dow.dow-0,
+.journal-months.is-days .journal-months-grid button.dow-0:not(.is-selected) {
+  color: var(--color-red);
+}
+.journal-months-foot:empty {
+  display: none;
+}
 .is-mobile .journal-months {
   width: 296px;
+}
+.is-mobile .journal-months.is-days {
+  width: min(324px, calc(100vw - 16px));
+}
+.is-mobile .journal-months.is-days .journal-months-grid {
+  grid-auto-rows: 44px;
+  min-height: 298px;
 }
 .is-mobile .journal-months :is(.journal-months-head, .journal-months-grid, .journal-months-foot) button {
   height: 44px;
@@ -971,6 +1026,9 @@
 }
 .is-mobile .journal-seg {
   gap: 0;
+}
+.is-mobile .journal .journal-seg .journal-seg-btn {
+  padding: 6px 3.5px;
 }
 .is-mobile .journal-seg-divider {
   margin: 0;

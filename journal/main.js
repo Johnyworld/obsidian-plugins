@@ -3,7 +3,7 @@ const { Plugin, MarkdownRenderChild, Notice, Platform, TFile, setIcon } = requir
 // ─────────────────────────────── 상수
 const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 };
 const DOW_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
-const VIEW_ALIAS = { calendar: "calendar", heatmap: "heatmap", list: "list", 달력: "calendar", 히트맵: "heatmap", 리스트: "list", 목록: "list" };
+const VIEW_ALIAS = { calendar: "calendar", heatmap: "heatmap", list: "list", day: "day", 달력: "calendar", 히트맵: "heatmap", 리스트: "list", 목록: "list", 데이: "day", 하루: "day" };
 const DEFAULT_FOLDER = "area/diary";
 const MAX_DOTS = 8; // 달력 한 칸에 보이는 점 수. 넘으면 +n
 // 히트맵 진하기(%) 5단계: 보고 있는 기간에서 가장 많은 날 대비 비율로 정함
@@ -26,6 +26,15 @@ const pad = (n) => String(n).padStart(2, "0");
 const keyOf = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`; // m: 0-based
 const dateKey = (d) => keyOf(d.getFullYear(), d.getMonth(), d.getDate());
 const todayKey = () => dateKey(new Date());
+const shiftDay = (key, by) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return dateKey(new Date(y, m - 1, d + by));
+};
+// 같은 날짜로 by 달 옮김. 그 달에 없는 날(31일 등)이면 마지막 날로
+const shiftMonth = (key, by) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return dateKey(new Date(y, m - 1 + by, Math.min(d, new Date(y, m + by, 0).getDate())));
+};
 const rankOf = (key) => ({ 10: 0, 7: 1, 4: 2 })[key.length]; // 일 0 < 월 1 < 연 2
 function validKey(key) {
   const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(key);
@@ -287,7 +296,7 @@ function tagLines(lines, tags) {
 // ─────────────────────────────── 블록 설정
 //   folder: area/diary
 //   week-start: 일
-//   view: heatmap | list
+//   view: heatmap | list | day
 function parseSource(source) {
   const cfg = { folder: DEFAULT_FOLDER, weekStart: 1, view: "calendar" };
   for (const line of source.split("\n")) {
@@ -485,11 +494,11 @@ let pop = null;
 function closePopover() {
   pop?.close();
 }
-const viewState = new Map(); // `${path}:${lineStart}` → { y, m, heatYear(null이면 최근), heatWeeks, tags(필터), query(검색어), feedAt(리스트에서 보던 자리) }
+const viewState = new Map(); // `${path}:${lineStart}` → { y, m, heatYear(null이면 최근), heatWeeks, tags(필터), query(검색어), day(데이뷰에서 보는 날짜, 없으면 오늘), feedAt(리스트에서 보던 자리) }
 let addKind = "task"; // 새로 적을 종류: 마지막에 고른 것을 기억
 
 // ─────────────────────────────── 월 선택기: anchor 버튼 아래에 띄우는 연도 + 열두 달 (goal-dashboard 의 월 선택기와 같게)
-// 월은 `연 * 12 + (월 - 1)` 숫자로 다룸
+// 창은 날짜 선택기와 함께 씀. 월은 `연 * 12 + (월 - 1)` 숫자로 다룸
 // 블록 안에 두면 잘릴 수 있어 body 에 띄움. 한 번에 하나만 열림
 let picker = null; // 월·태그 선택기, 내용 검색 { el, anchor, owner?, kind?, close }
 const MONTH_COLS = 4;
@@ -497,17 +506,13 @@ const monthOf = (d) => d.getFullYear() * 12 + d.getMonth();
 const monthKey = (m) => `${Math.floor(m / 12)}-${pad((m % 12) + 1)}`;
 const monthNum = (key) => +key.slice(0, 4) * 12 + +key.slice(5, 7) - 1;
 
-// opts: { label, value(지금 월, 없으면 null), cursor?(처음 보여줄 월), min?, extra?: { text, month }, owner?, onPick }
-function openMonthPicker(anchor, opts) {
+// 월·날짜 선택기가 함께 쓰는 창: 머리(이전, 제목, 다음) + 칸 + 아래 버튼
+// o: { label, owner?, cls?, onMove(칸 수), keys: { 키 이름: 칸 수 } }. 칸 밖(머리·아래)에서는 PageUp·PageDown 만 받음
+function openGridPicker(anchor, o) {
   picker?.close();
   const doc = anchor.ownerDocument;
   const win = doc.defaultView;
-  const min = opts.min ?? 1000 * 12;
-  const max = 9999 * 12 + 11;
-  const current = monthOf(new Date());
-  let cursor = opts.cursor ?? opts.value; // 방향키로 움직이는 자리
-
-  const el = doc.body.createDiv({ cls: "journal-months", attr: { role: "dialog", "aria-label": `${opts.label} 선택` } });
+  const el = doc.body.createDiv({ cls: `journal-months ${o.cls ?? ""}`, attr: { role: "dialog", "aria-label": `${o.label} 선택` } });
   const close = (refocus) => {
     if (picker?.el !== el) return;
     picker = null;
@@ -521,22 +526,68 @@ function openMonthPicker(anchor, opts) {
   const onOutside = (e) => !el.contains(e.target) && !anchor.contains(e.target) && close();
   const onScroll = (e) => !el.contains(e.target) && close();
   const onResize = () => close();
+
+  const head = el.createDiv({ cls: "journal-months-head" });
+  const grid = el.createDiv({ cls: "journal-months-grid" });
+  const foot = el.createDiv({ cls: "journal-months-foot" });
+  const nav = (icon, label, fn) => {
+    const b = head.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": label } });
+    setIcon(b, icon);
+    b.addEventListener("click", fn);
+    return b;
+  };
+
+  el.addEventListener("keydown", (e) => {
+    const by = o.keys[e.key];
+    if (e.key === "Escape") close(true);
+    else if (by && (grid.contains(e.target) || e.key.startsWith("Page"))) o.onMove(by);
+    else if (e.key === "Tab") {
+      // 열려 있는 동안 포커스가 창 안에서 돎
+      const items = [...el.querySelectorAll("button:not(:disabled)")].filter((b) => b.tabIndex >= 0);
+      const edge = e.shiftKey ? items[0] : items[items.length - 1];
+      if (e.target !== edge) return;
+      (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  picker = { el, anchor, owner: o.owner, close };
+  // 칸을 다 그린 뒤에. 아래에 자리가 없으면 위에. 화면 밖으로 나가지 않게
+  const place = () => {
+    const a = anchor.getBoundingClientRect();
+    const { offsetWidth: w, offsetHeight: h } = el;
+    const top = a.bottom + 4 + h <= win.innerHeight - 8 ? a.bottom + 4 : a.top - 4 - h;
+    el.style.left = `${Math.max(8, Math.min(a.left, win.innerWidth - w - 8))}px`;
+    el.style.top = `${Math.max(8, Math.min(top, win.innerHeight - h - 8))}px`;
+    doc.addEventListener("pointerdown", onOutside, true);
+    win.addEventListener("scroll", onScroll, true);
+    win.addEventListener("resize", onResize);
+    anchor.setAttribute("aria-expanded", "true");
+  };
+  return { head, grid, foot, nav, close, place };
+}
+
+// opts: { label, value(지금 월, 없으면 null), cursor?(처음 보여줄 월), min?, extra?: { text, month }, owner?, onPick }
+function openMonthPicker(anchor, opts) {
+  const min = opts.min ?? 1000 * 12;
+  const max = 9999 * 12 + 11;
+  const current = monthOf(new Date());
+  let cursor = opts.cursor ?? opts.value; // 방향키로 움직이는 자리
+
+  const { head, grid, foot, nav, close, place } = openGridPicker(anchor, {
+    label: opts.label,
+    owner: opts.owner,
+    keys: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -MONTH_COLS, ArrowDown: MONTH_COLS, PageUp: -12, PageDown: 12 },
+    onMove: (by) => move(cursor + by, true),
+  });
   const pick = (month) => {
     close(true);
     opts.onPick(month);
   };
-
-  const head = el.createDiv({ cls: "journal-months-head" });
-  const nav = (icon, label, by) => {
-    const b = head.createEl("button", { cls: "clickable-icon", attr: { type: "button", "aria-label": label } });
-    setIcon(b, icon);
-    b.addEventListener("click", () => move(cursor + by * 12));
-    return b;
-  };
-  const prev = nav("chevron-left", "이전 해", -1);
+  const prev = nav("chevron-left", "이전 해", () => move(cursor - 12));
   const title = head.createSpan({ cls: "journal-months-year", attr: { "aria-live": "polite" } });
-  const next = nav("chevron-right", "다음 해", 1);
-  const grid = el.createDiv({ cls: "journal-months-grid" });
+  const next = nav("chevron-right", "다음 해", () => move(cursor + 12));
 
   function draw(focus) {
     const year = Math.floor(cursor / 12);
@@ -558,39 +609,78 @@ function openMonthPicker(anchor, opts) {
     draw(focus);
   }
 
-  const foot = el.createDiv({ cls: "journal-months-foot" });
   for (const x of [opts.extra, { text: "이번 달", month: current }]) {
     if (!x || x.month < min || x.month === opts.value) continue;
     foot.createEl("button", { text: x.text, attr: { type: "button" } }).addEventListener("click", () => pick(x.month));
   }
-
-  el.addEventListener("keydown", (e) => {
-    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -MONTH_COLS, ArrowDown: MONTH_COLS, PageUp: -12, PageDown: 12 }[e.key];
-    if (e.key === "Escape") close(true);
-    else if (by && (grid.contains(e.target) || Math.abs(by) === 12)) move(cursor + by, true);
-    else if (e.key === "Tab") {
-      // 열려 있는 동안 포커스가 창 안에서 돎
-      const items = [...el.querySelectorAll("button:not(:disabled)")].filter((b) => b.tabIndex >= 0);
-      const edge = e.shiftKey ? items[0] : items[items.length - 1];
-      if (e.target !== edge) return;
-      (e.shiftKey ? items[items.length - 1] : items[0]).focus();
-    } else return;
-    e.preventDefault();
-    e.stopPropagation();
-  });
-
-  picker = { el, anchor, owner: opts.owner, close };
   move(cursor);
-  // 아래에 자리가 없으면 위에. 화면 밖으로 나가지 않게
-  const a = anchor.getBoundingClientRect();
-  const { offsetWidth: w, offsetHeight: h } = el;
-  const top = a.bottom + 4 + h <= win.innerHeight - 8 ? a.bottom + 4 : a.top - 4 - h;
-  el.style.left = `${Math.max(8, Math.min(a.left, win.innerWidth - w - 8))}px`;
-  el.style.top = `${Math.max(8, Math.min(top, win.innerHeight - h - 8))}px`;
-  doc.addEventListener("pointerdown", onOutside, true);
-  win.addEventListener("scroll", onScroll, true);
-  win.addEventListener("resize", onResize);
-  anchor.setAttribute("aria-expanded", "true");
+  place();
+  move(cursor, true);
+}
+
+// ─────────────────────────────── 날짜 선택기: 한 달 달력. 제목을 누르면 월 선택기로 바뀌고, 월을 고르면 돌아옴
+// opts: { label, value(지금 날짜 "2026-12-01"), cursor?(처음 보여줄 날짜), weekStart, owner?, onPick }
+function openDatePicker(anchor, opts) {
+  const today = todayKey();
+  let cursor = opts.cursor ?? opts.value; // 방향키로 움직이는 자리
+
+  const { head, grid, foot, nav, close, place } = openGridPicker(anchor, {
+    label: opts.label,
+    owner: opts.owner,
+    cls: "is-days",
+    keys: { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, PageUp: "prev", PageDown: "next" },
+    onMove: (by) => move(by === "prev" ? shiftMonth(cursor, -1) : by === "next" ? shiftMonth(cursor, 1) : shiftDay(cursor, by), true),
+  });
+  const pick = (key) => {
+    close(true);
+    opts.onPick(key);
+  };
+  nav("chevron-left", "이전 달", () => move(shiftMonth(cursor, -1)));
+  const title = head.createEl("button", { cls: "journal-months-year", attr: { type: "button" } });
+  title.addEventListener("click", () => {
+    const month = monthNum(cursor);
+    openMonthPicker(anchor, {
+      label: "월",
+      value: month,
+      owner: opts.owner,
+      onPick: (m) => openDatePicker(anchor, { ...opts, cursor: shiftMonth(cursor, m - month) }),
+    });
+  });
+  nav("chevron-right", "다음 달", () => move(shiftMonth(cursor, 1)));
+
+  function draw(focus) {
+    const [y, m] = cursor.split("-").map(Number);
+    title.setText(`${y}년 ${m}월`);
+    title.setAttribute("aria-label", `${y}년 ${m}월, 월 선택`);
+    grid.empty();
+    for (let i = 0; i < 7; i++) {
+      const dow = (opts.weekStart + i) % 7;
+      grid.createDiv({ cls: `journal-days-dow dow-${dow}`, text: DOW_NAMES[dow] });
+    }
+    const lead = (new Date(y, m - 1, 1).getDay() - opts.weekStart + 7) % 7;
+    for (let i = 0; i < lead; i++) grid.createDiv();
+    const last = new Date(y, m, 0).getDate();
+    for (let d = 1; d <= last; d++) {
+      const key = keyOf(y, m - 1, d);
+      const b = grid.createEl("button", {
+        cls: `dow-${new Date(y, m - 1, d).getDay()}`,
+        text: String(d),
+        attr: { type: "button", "aria-label": labelOf(key, true), "aria-pressed": String(key === opts.value), tabindex: key === cursor ? "0" : "-1" },
+      });
+      b.toggleClass("is-selected", key === opts.value);
+      b.toggleClass("is-current", key === today);
+      b.addEventListener("click", () => pick(key));
+      if (focus && key === cursor) b.focus({ preventScroll: true });
+    }
+  }
+  function move(to, focus) {
+    if (validKey(to) && +to.slice(0, 4) >= 1000) cursor = to;
+    draw(focus);
+  }
+
+  if (opts.value !== today) foot.createEl("button", { text: "오늘", attr: { type: "button" } }).addEventListener("click", () => pick(today));
+  move(cursor);
+  place();
   move(cursor, true);
 }
 
@@ -939,9 +1029,11 @@ function dragToScroll(scroll) {
 }
 
 // ─────────────────────────────── 리스트 보기: 한 해의 문서를 날짜 순으로 (최신이 아래). 높이는 styles.css .journal-feed
-// state.feedAt: 보던 자리 { year, top }. 블록이 다시 그려져도 유지하고, 없으면 오늘(지난해는 맨 끝)이 보이게 엶
-function createFeed(plugin, folder, year, state) {
+// 데이뷰도 함께 씀. scope: "2026"(그 해의 문서 모두) 또는 "2026-12-01"(그날만)
+// state.feedAt: 보던 자리 { scope, top }. 블록이 다시 그려져도 유지하고, 없으면 오늘(지난해는 맨 끝)이 보이게 엶
+function createFeed(plugin, folder, scope, state) {
   const { store } = plugin;
+  const oneDay = rankOf(scope) === 0;
   const today = todayKey();
   const el = createDiv({ cls: "journal-feed" });
   const inner = el.createDiv({ cls: "journal-feed-body" });
@@ -984,14 +1076,15 @@ function createFeed(plugin, folder, year, state) {
   el.addEventListener("scroll", () => {
     if (!placed || !el.clientHeight) return;
     top = el.scrollTop;
-    state.feedAt = { year, top };
+    state.feedAt = { scope, top };
   });
 
   // 화면에 붙어 높이가 생긴 뒤에 한 번
   const place = () => {
     if (placed || !el.isConnected || !el.clientHeight) return;
     placed = true;
-    if (state.feedAt?.year === year) el.scrollTop = state.feedAt.top;
+    if (state.feedAt?.scope === scope) el.scrollTop = state.feedAt.top;
+    else if (oneDay) el.scrollTop = 0;
     else {
       const past = board.sections.filter((s) => s.key <= today && !s.el.hasClass("is-hidden"));
       const last = past[past.length - 1]?.el;
@@ -1015,14 +1108,14 @@ function createFeed(plugin, folder, year, state) {
 
   return {
     el,
-    year,
+    scope,
     today,
     place,
     load: async () => {
-      const keys = new Set(store.keys(folder).filter((k) => k.slice(0, 4) === year));
-      if (today.startsWith(year)) keys.add(today);
+      const keys = new Set(oneDay ? [scope] : store.keys(folder).filter((k) => k.slice(0, 4) === scope));
+      if (!oneDay && today.startsWith(scope)) keys.add(today);
       for (const s of board.sections) keys.delete(s.key);
-      for (const k of [...keys].sort()) board.add(k, { add: k === today || "toggle" }, true);
+      for (const k of [...keys].sort()) board.add(k, { add: oneDay || k === today || "toggle" }, true);
       await board.load();
     },
     draw: () => {
@@ -1049,7 +1142,7 @@ function createFeed(plugin, folder, year, state) {
   };
 }
 
-// ─────────────────────────────── 달력·히트맵·리스트
+// ─────────────────────────────── 달력·히트맵·리스트·데이
 function render(plugin, el, source, ctx) {
   const { store } = plugin;
   const cfg = parseSource(source);
@@ -1100,7 +1193,13 @@ function render(plugin, el, source, ctx) {
     state.heatWeeks = weeks;
     return changed;
   };
-  let feed = null; // 리스트 보기에서 그린 목록
+  let feed = null; // 리스트·데이뷰에서 그린 목록
+  const dayNow = () => state.day ?? todayKey();
+  const goDay = (key) => {
+    state.day = key === todayKey() ? null : key; // 오늘이면 날짜가 바뀔 때 따라가게
+    state.y = +key.slice(0, 4); // 달력으로 바꾸면 그 달이 보이게
+    state.m = +key.slice(5, 7) - 1;
+  };
   const resize = new ResizeObserver(() => {
     feed?.place();
     if (measure() && cfg.view === "heatmap" && state.heatYear == null) draw();
@@ -1118,14 +1217,15 @@ function render(plugin, el, source, ctx) {
       prefixes = [];
       for (let y = from.getFullYear(); y <= to.getFullYear(); y++) prefixes.push(`${y}`);
     }
-    const year = String(state.y).padStart(4, "0");
-    if (cfg.view === "list") prefixes = [year];
+    // 목록으로 보여줄 범위: 한 해 또는 하루
+    const scope = { list: String(state.y).padStart(4, "0"), day: dayNow() }[cfg.view];
+    if (scope) prefixes = [scope];
     const counts = await store.counts(cfg.folder, prefixes, state.tags);
     if (mine !== turn) return;
-    if (cfg.view === "list") {
-      if (feed?.year !== year || feed.today !== todayKey()) {
+    if (scope) {
+      if (feed?.scope !== scope || feed.today !== todayKey()) {
         feed?.close();
-        feed = createFeed(plugin, cfg.folder, year, state);
+        feed = createFeed(plugin, cfg.folder, scope, state);
       }
       await feed.load();
       if (mine !== turn) return;
@@ -1137,7 +1237,7 @@ function render(plugin, el, source, ctx) {
   function paint(counts) {
     const heat = cfg.view === "heatmap";
     const scrollX = state.scrollFor === state.heatYear ? root.querySelector(".journal-heat-scroll")?.scrollLeft : null;
-    const list = cfg.view === "list";
+    const list = cfg.view === "list" || cfg.view === "day";
     if (!list) {
       feed?.close();
       feed = null;
@@ -1145,6 +1245,7 @@ function render(plugin, el, source, ctx) {
     // 리스트는 적던 글과 스크롤이 남도록 그대로 두고 헤더만 새로 그림
     for (const c of [...root.childNodes]) if (c !== feed?.el) c.remove();
     root.toggleClass("is-list", list);
+    root.toggleClass("is-day", cfg.view === "day");
     root.toggleClass("is-heatmap", heat); // 최대 폭이 달라지므로 폭을 재기 전에
     if (heat) measure();
     const range = heat ? rangeNow() : null;
@@ -1169,6 +1270,7 @@ function render(plugin, el, source, ctx) {
   function drawHead(range) {
     const heat = !!range;
     const list = cfg.view === "list";
+    const day = cfg.view === "day" && dayNow();
     const { y, m } = state;
     const head = root.createDiv({ cls: "journal-head" });
     const nav = head.createDiv({ cls: "journal-nav" });
@@ -1178,7 +1280,8 @@ function render(plugin, el, source, ctx) {
       b.addEventListener("click", () => {
         closePopover();
         state.feedAt = null;
-        if (heat) {
+        if (day) goDay(shiftDay(day, step));
+        else if (heat) {
           // … 작년 < 올해 < 최근 < 내년 …
           const { heatYear } = state;
           const ty = new Date().getFullYear();
@@ -1193,9 +1296,31 @@ function render(plugin, el, source, ctx) {
         draw();
       });
     };
-    go("chevron-left", heat ? "이전" : list ? "이전 해" : "이전 달", -1);
+    go("chevron-left", heat ? "이전" : list ? "이전 해" : day ? "이전 날" : "이전 달", -1);
     if (heat || list) nav.createSpan({ cls: "journal-title", text: heat ? range.label : `${y}년` });
-    else {
+    else if (day) {
+      // 누르면 날짜 선택기로 한 번에 이동
+      const title = nav.createEl("button", {
+        cls: "journal-title",
+        text: labelOf(day, day.slice(0, 4) !== todayKey().slice(0, 4)),
+        attr: { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false" },
+      });
+      title.addEventListener("click", () => {
+        if (picker?.anchor === title) return picker.close(true);
+        closePopover();
+        openDatePicker(title, {
+          label: "이동할 날짜",
+          value: day,
+          weekStart: cfg.weekStart,
+          owner: root,
+          onPick: (key) => {
+            state.feedAt = null;
+            goDay(key);
+            draw();
+          },
+        });
+      });
+    } else {
       // 누르면 월 선택기로 한 번에 이동
       const title = nav.createEl("button", {
         cls: "journal-title",
@@ -1217,14 +1342,15 @@ function render(plugin, el, source, ctx) {
         });
       });
     }
-    go("chevron-right", heat ? "다음" : list ? "다음 해" : "다음 달", 1);
+    go("chevron-right", heat ? "다음" : list ? "다음 해" : day ? "다음 날" : "다음 달", 1);
     const t = new Date();
-    if (heat ? state.heatYear != null : y !== t.getFullYear() || (!list && m !== t.getMonth())) {
+    if (day ? day !== todayKey() : heat ? state.heatYear != null : y !== t.getFullYear() || (!list && m !== t.getMonth())) {
       const b = nav.createEl("button", { cls: "journal-today-btn", text: heat ? "최근" : list ? "올해" : "오늘" });
       b.addEventListener("click", () => {
         closePopover();
         state.feedAt = null;
-        if (heat) state.heatYear = null;
+        if (day) goDay(todayKey());
+        else if (heat) state.heatYear = null;
         else {
           state.y = t.getFullYear();
           state.m = t.getMonth();
@@ -1267,6 +1393,7 @@ function render(plugin, el, source, ctx) {
       ["calendar", "calendar-days", "달력"],
       ["heatmap", "layout-grid", "히트맵"],
       ["list", "list", "리스트"],
+      ["day", "sun", "데이"],
     ]) {
       const on = cfg.view === v;
       const b = seg.createEl("button", {
@@ -1279,7 +1406,8 @@ function render(plugin, el, source, ctx) {
         if (on) return;
         closePopover();
         cfg.view = v;
-        state.feedAt = null; // 리스트를 새로 열 때는 오늘부터
+        state.feedAt = null; // 리스트와 데이뷰를 새로 열 때는 오늘부터
+        state.day = null;
         draw();
         store.run(() => saveView(plugin, el, ctx, v));
       });
@@ -1301,6 +1429,14 @@ function render(plugin, el, source, ctx) {
       await draw();
       return feed?.show(found);
     }
+    if (cfg.view === "day") {
+      goDay(day);
+      await draw();
+      if (key === day) return feed?.show(found);
+      // 월·연 문서는 데이뷰에 없으므로 그날의 팝오버로
+      const title = root.querySelector(".journal-title");
+      return title && openPopover(plugin, cfg.folder, root, day, title.getBoundingClientRect(), state.tags, found);
+    }
     await draw();
     const cell = root.querySelector(`[data-k="${day}"]`);
     if (!cell) return;
@@ -1320,6 +1456,13 @@ function render(plugin, el, source, ctx) {
       it.createSpan({ cls: "journal-legend-count", text: String(sum[k]) });
     }
     if (state.tags.length) lg.createSpan({ cls: "journal-legend-tags", text: state.tags.map((t) => `#${t}`).join(" ") });
+    // 데이뷰는 날짜가 헤더에 있어 목록의 날짜 줄을 숨기므로, 문서 버튼을 여기에
+    if (cfg.view !== "day" || !store.file(cfg.folder, dayNow())) return;
+    const open = lg.createEl("button", { cls: "journal-btn journal-legend-open clickable-icon", attr: { "aria-label": "문서 열기" } });
+    setIcon(open, "file-text");
+    open.addEventListener("click", (e) => {
+      plugin.app.workspace.openLinkText(store.path(cfg.folder, dayNow()), "", e.metaKey || e.ctrlKey);
+    });
   }
 
   const describe = (k, c) =>
@@ -2090,5 +2233,5 @@ module.exports = class JournalPlugin extends Plugin {
 // 테스트용
 Object.assign(module.exports, {
   splitTags, tagName, searchTags, searchItems, setTags, topsOf, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput, tagLines,
-  siblingsOf, reorderItem, Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
+  siblingsOf, reorderItem, shiftDay, shiftMonth, Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

@@ -252,7 +252,7 @@ week-start: 일
 view: heatmap
 ```
 
-All settings are optional. The defaults are `area/diary`, Monday and `calendar` (or `heatmap`, `list`); the header buttons save `view`.
+All settings are optional. The defaults are `area/diary`, Monday and `calendar` (or `heatmap`, `list`, `day`); the header buttons save `view`.
 
 ### Format
 
@@ -268,13 +268,14 @@ All settings are optional. The defaults are `area/diary`, Monday and `calendar` 
 
 Tags are the `#tag`s at the very end of an item. A `#tag` in the middle is plain text, and so is a number like `#12`.
 
-### Calendar, heatmap and list
+### Calendar, heatmap, list and day
 
 - **Calendar:** each day shows a dot per item: blue ring to do, green done, gray memo. Cancelled and moved items aren't counted. Click the month in the header to jump to any other month.
 - **Heatmap:** opens at `최근`, as many recent weeks as fit the block's width. `<` goes to this calendar year and earlier ones, `>` to next year and later ones. A year that doesn't fit scrolls sideways; you can drag it with the mouse. The more a day has (to-dos, done and memos together), the darker the blue. A day with none of these is gray: the more to-dos its month and year have, plus its own cancelled and moved ones, the darker. Both colors have five shades, relative to the busiest day shown: blue always gives that day the darkest shade, gray starts from the lightest when there are fewer than five.
 - **List:** one year at a time, everything the day popover would show, oldest at the top and newest at the bottom. The year's own note comes first and each month's note before its days. It opens at today (a past year at its end), grows up to a maximum height and then scrolls. Items work as in the day popover below. Today always has a field for adding; on the other notes the `+` button opens and closes one. Text you haven't saved is saved when you leave the list, and an edit is saved when you click elsewhere.
-- **Search:** the magnifier button finds to-dos and memos in every note of the folder by their text, newest day first. Several words must all match. While a tag filter is on, only items with those tags are searched. Click a result to open its day with the item selected; in the list it is selected in place.
-- **Tag filter:** the button left of the view buttons. Pick one or more tags to count only items with at least one of them. The day popover then shows only those items; `다른 항목 n개 보기` shows the rest. The list shows only matching items, but you can still add new ones. With one tag picked, items you add in the list or the popover get that tag. With several they don't, but stay visible until you change the filter. Changing the filter scrolls the list back to where it opens. The filter isn't saved in the note and resets when Obsidian restarts.
+- **Day:** one day at a time, opening at today. `<` and `>` move by a day; click the date to pick another one, and the month in that picker to jump further. Items work as in the list, and there is always a field for adding.
+- **Search:** the magnifier button finds to-dos and memos in every note of the folder by their text, newest day first. Several words must all match. While a tag filter is on, only items with those tags are searched. Click a result to open its day with the item selected; in the list and the day view it is selected in place.
+- **Tag filter:** the button left of the view buttons. Pick one or more tags to count only items with at least one of them. The day popover then shows only those items; `다른 항목 n개 보기` shows the rest. The list and the day view show only matching items, but you can still add new ones. With one tag picked, items you add in the list or the popover get that tag. With several they don't, but stay visible until you change the filter. Changing the filter scrolls the list back to where it opens. The filter isn't saved in the note and resets when Obsidian restarts.
 
 ### Day popover
 

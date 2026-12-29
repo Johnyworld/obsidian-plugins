@@ -272,12 +272,30 @@ Tags are the `#tag`s at the very end of an item. A `#tag` in the middle is plain
 
 ### Calendar, heatmap, list and day
 
-- **Calendar:** each day shows a dot per item: blue ring to do, green done, gray memo. Cancelled and moved items aren't counted. Click the month in the header to jump to any other month.
+- **Calendar:** each day shows a dot per item: blue ring to do, green done, gray memo, red birthday or anniversary. Cancelled and moved items aren't counted. Click the month in the header to jump to any other month.
 - **Heatmap:** opens at `최근`, as many recent weeks as fit the block's width. `<` goes to this calendar year and earlier ones, `>` to next year and later ones. A year that doesn't fit scrolls sideways; you can drag it with the mouse. The more a day has (to-dos, done and memos together), the darker the blue. A day with none of these is gray: the more to-dos its month and year have, plus its own cancelled and moved ones, the darker. Both colors have five shades, relative to the busiest day shown: blue always gives that day the darkest shade, gray starts from the lightest when there are fewer than five.
 - **List:** one year at a time, everything the day popover would show, oldest at the top and newest at the bottom. The year's own note comes first and each month's note before its days. It opens at today (a past year at its end), grows up to a maximum height and then scrolls. Items work as in the day popover below. Today always has a field for adding; on the other notes the `+` button opens and closes one. Text you haven't saved is saved when you leave the list, and an edit is saved when you click elsewhere.
 - **Day:** one day at a time, opening at today. `<` and `>` move by a day; click the date to pick another one, and the month in that picker to jump further. Below the day come its month and its year, as in the popover; the totals in the header count only the day. Items work as in the list, and there is always a field for adding.
 - **Search:** the magnifier button finds to-dos and memos in every note of the folder by their text, newest day first. Several words must all match. While a tag filter is on, only items with those tags are searched. Click a result to open its day with the item selected; in the list and the day view it is selected in place.
 - **Tag filter:** the button left of the view buttons. Pick one or more tags to count only items with at least one of them. The day popover then shows only those items; `다른 항목 n개 보기` shows the rest. The list and the day view show only matching items, but you can still add new ones. With one tag picked, items you add in the list or the popover get that tag. With several they don't, but stay visible until you change the filter. Changing the filter scrolls the list back to where it opens. The filter isn't saved in the note and resets when Obsidian restarts.
+
+### Birthdays and anniversaries
+
+List them in `memorial.md`, in the same folder as the diary notes. They come back every year.
+
+```
+* 1월
+  * 10일: 홍길동, 성춘향
+  * 12일: 결혼기념일
+```
+
+`1월 10일: 홍길동` on one line works too. Separate several names with commas.
+
+- **Calendar:** a red dot for each one.
+- **Heatmap:** a red dot in the middle of the day.
+- **Popover and list:** badges next to the date, which scroll sideways when they don't fit. The list also shows dates that have nothing but these, except while a tag filter is on.
+- **Day:** badges above the day's items.
+- **Next to a month:** a badge such as `기념일 2`, the number of dates that have any. Click it to open `memorial.md`.
 
 ### Day popover
 

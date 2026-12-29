@@ -5,6 +5,7 @@ const DOW = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, 일: 0, �
 const DOW_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
 const VIEW_ALIAS = { calendar: "calendar", heatmap: "heatmap", list: "list", day: "day", 달력: "calendar", 히트맵: "heatmap", 리스트: "list", 목록: "list", 데이: "day", 하루: "day" };
 const DEFAULT_FOLDER = "area/diary";
+const MEMORIAL = "memorial"; // 기념일 문서 이름 (일기와 같은 폴더)
 const MAX_DOTS = 8; // 달력 한 칸에 보이는 점 수. 넘으면 +n
 // 히트맵 진하기(%) 5단계: 보고 있는 기간에서 가장 많은 날 대비 비율로 정함
 const BLUE_LEVELS = [40, 55, 70, 85, 100];
@@ -145,6 +146,44 @@ function countItems(items) {
   }
   return n;
 }
+
+// ─────────────────────────────── 기념일 문서 읽기
+//   * 1월
+//     * 10일: 홍길동, 성춘향
+//     * 12일: 결혼기념일
+// parseDoc 의 항목들 → Map("01-10" → ["홍길동", "성춘향"]). `1월 10일: 이름` 처럼 한 줄에 적거나, 이름을 날짜 아래 줄에 하나씩 적어도 됨
+function memorialsOf(items) {
+  const all = new Map();
+  let month = null;
+  let day = null; // 이름 없이 날짜만 적은 줄 { key, indent }
+  const add = (key, text) => {
+    const names = text.split(/,(?![^()]*\))/).map((s) => s.trim()).filter(Boolean); // 괄호 안의 쉼표는 그대로
+    if (names.length) all.set(key, [...(all.get(key) ?? []), ...names]);
+  };
+  for (const it of items) {
+    if (it.fixed || !it.text) continue;
+    if (day && it.indent > day.indent) {
+      add(day.key, it.text);
+      continue;
+    }
+    day = null;
+    const m = /^(?:#{1,6}\s+)?(?:(\d{1,2})월)?\s*(?:(\d{1,2})일)?\s*(?:[:：]\s*(.*))?$/.exec(it.text);
+    if (!m || (!m[1] && !m[2])) continue;
+    if (m[1]) month = m[1];
+    if (!month || !m[2]) continue;
+    const key = `${pad(month)}-${pad(m[2])}`;
+    if (!validKey(`2000-${key}`)) continue; // 2월 29일은 되고 2월 30일은 안 됨
+    if (m[3]) add(key, m[3]);
+    else day = { key, indent: it.indent };
+  }
+  return all;
+}
+// 그 달의 요약: "기념일 2" (기념일이 있는 날짜 수). 없으면 ""
+function memorialSummary(memorials, month) {
+  const n = [...memorials.keys()].filter((k) => k.startsWith(`${month}-`)).length;
+  return n ? `기념일 ${n}` : "";
+}
+const plainLinks = (text) => text.replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1");
 
 // ─────────────────────────────── 문서 고치기 (모두 text → 새 text, 줄을 못 찾으면 null)
 const ARROW = { cancelled: "", later: "→ ", up: "← " };
@@ -351,6 +390,9 @@ class Store {
     const items = parseDoc(await this.app.vault.cachedRead(file));
     if (gen === this.gen) this.cache.set(file.path, { mtime, items });
     return items;
+  }
+  async memorials(folder) {
+    return memorialsOf(await this.load(folder, MEMORIAL));
   }
   keys(folder) {
     const dir = this.app.vault.getAbstractFileByPath(folder);
@@ -1094,7 +1136,8 @@ function createFeed(plugin, folder, scope, state) {
       let n = 0;
       for (const s of board.sections) {
         // 적는 칸이 있으면(오늘은 늘) 비어 있거나 필터에 맞는 항목이 없어도 보여줌
-        const on = !!s.count || !!s.input;
+        // 기념일만 있는 날도 보여주되, 필터 중에는 숨김
+        const on = !!s.count || !!s.input || (all && s.memorial);
         s.el.toggleClass("is-hidden", !on);
         n += all ? on : !!s.count;
       }
@@ -1148,7 +1191,10 @@ function createFeed(plugin, folder, scope, state) {
     place,
     load: async () => {
       const keys = new Set(oneDay ? [scope, scope.slice(0, 7), scope.slice(0, 4)] : store.keys(folder).filter((k) => k.slice(0, 4) === scope));
-      if (!oneDay && today.startsWith(scope)) keys.add(today);
+      if (!oneDay) {
+        if (today.startsWith(scope)) keys.add(today);
+        for (const md of (await store.memorials(folder)).keys()) if (validKey(`${scope}-${md}`)) keys.add(`${scope}-${md}`);
+      }
       for (const s of board.sections) keys.delete(s.key);
       for (const k of oneDay ? keys : [...keys].sort()) board.add(k, { add: oneDay || k === today || "toggle" }, !oneDay);
       await board.load();
@@ -1243,6 +1289,7 @@ function render(plugin, el, source, ctx) {
 
   const rangeNow = () => heatRange(state.heatYear, cfg.weekStart, state.heatWeeks);
   let turn = 0;
+  let memorials = new Map();
   async function draw() {
     const mine = ++turn;
     let prefixes = [`${state.y}-${pad(state.m + 1)}`];
@@ -1255,8 +1302,9 @@ function render(plugin, el, source, ctx) {
     // 목록으로 보여줄 범위: 한 해 또는 하루
     const scope = { list: String(state.y).padStart(4, "0"), day: dayNow() }[cfg.view];
     if (scope) prefixes = [scope];
-    const counts = await store.counts(cfg.folder, prefixes, state.tags);
+    const [counts, marks] = await Promise.all([store.counts(cfg.folder, prefixes, state.tags), store.memorials(cfg.folder)]);
     if (mine !== turn) return;
+    memorials = marks;
     if (scope) {
       if (feed?.scope !== scope || feed.today !== todayKey()) {
         feed?.close();
@@ -1498,7 +1546,7 @@ function render(plugin, el, source, ctx) {
   }
 
   const describe = (k, c) =>
-    [labelOf(k), c?.todo && `할 일 ${c.todo}`, c?.done && `한 일 ${c.done}`, c?.memo && `메모 ${c.memo}`, c?.off && `취소·이동 ${c.off}`]
+    [labelOf(k), ...(memorials.get(k.slice(5)) ?? []).map(plainLinks), c?.todo && `할 일 ${c.todo}`, c?.done && `한 일 ${c.done}`, c?.memo && `메모 ${c.memo}`, c?.off && `취소·이동 ${c.off}`]
       .filter(Boolean)
       .join(" · ");
 
@@ -1524,7 +1572,8 @@ function render(plugin, el, source, ctx) {
       cell.toggleClass("is-future", k > tKey);
       cell.createDiv({ cls: "journal-num", text: String(d) });
       const dots = cell.createDiv({ cls: "journal-dots" });
-      const all = c ? ["todo", "done", "memo"].flatMap((s) => Array(c[s]).fill(s)) : [];
+      const all = (memorials.get(k.slice(5)) ?? []).map(() => "memorial");
+      if (c) all.push(...["todo", "done", "memo"].flatMap((s) => Array(c[s]).fill(s)));
       const shown = all.length > MAX_DOTS ? all.slice(0, MAX_DOTS - 1) : all;
       for (const s of shown) dots.createSpan({ cls: `journal-dot is-${s}` });
       if (all.length > shown.length) dots.createSpan({ cls: "journal-more", text: `+${all.length - shown.length}` });
@@ -1582,6 +1631,7 @@ function render(plugin, el, source, ctx) {
         cell.addClass("is-some");
         cell.style.setProperty("--journal-lv", `${grayLevel(others(k), grayMax)}%`);
       }
+      cell.toggleClass("is-memorial", memorials.has(k.slice(5)));
       if (k === tKey) (todayCell = cell).addClass("is-today");
     }
     // 첫 달이 중간부터 보일 때: 다음 달 이름과 겹치지 않을 만큼 떨어져 있으면 이름을 붙임
@@ -1703,12 +1753,38 @@ function createBoard(plugin, folder, body, opts) {
     );
 
   const sections = [];
+  let memorials = new Map();
 
   // o: { close?(닫기 버튼), add?(새로 적는 칸. "toggle" 이면 + 버튼으로 여닫음) }
   function makeSection(key, o) {
     const sec = body.createDiv({ cls: "journal-sec" });
     const head = sec.createDiv({ cls: "journal-sec-head" });
     head.createSpan({ cls: "journal-sec-title", text: labelOf(key) });
+    // 날짜·월 옆의 기념일 배지. 넘치면 옆으로 스크롤
+    const badges = head.createDiv({ cls: "journal-memorials" });
+    dragToScroll(badges);
+    // 모바일에서 사이드바 열기 제스처로 넘어가지 않도록
+    for (const t of ["touchstart", "touchmove"]) badges.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+    const drawBadges = () => {
+      const left = badges.scrollLeft;
+      badges.empty();
+      const path = store.path(folder, MEMORIAL);
+      if (rankOf(key) === 0) {
+        for (const name of memorials.get(key.slice(5)) ?? [])
+          renderInline(app, badges.createSpan({ cls: "journal-memorial" }).createSpan(), name, path);
+      } else if (rankOf(key) === 1) {
+        const text = memorialSummary(memorials, key.slice(5));
+        if (text)
+          badges.createEl("button", { cls: "journal-memorial", text, attr: { type: "button" } }).addEventListener("click", (e) => {
+            closePopover();
+            app.workspace.openLinkText(path, "", e.metaKey || e.ctrlKey);
+          });
+      }
+      const has = !!badges.childElementCount;
+      head.toggleClass("has-memorials", has);
+      self.memorial = has && rankOf(key) === 0;
+      badges.scrollLeft = left;
+    };
     const plus =
       o.add === "toggle" &&
       head.createEl("button", { cls: "journal-btn journal-plus clickable-icon", attr: { "aria-label": "새로 적기", "aria-expanded": "false" } });
@@ -1796,6 +1872,7 @@ function createBoard(plugin, folder, body, opts) {
       plus,
       drawn: false,
       count: 0, // 보이는 항목 수
+      memorial: false, // 기념일이 있는 날짜인지
       ...(o.add === true && makeAdd()),
       ...(plus && { toggleAdd }),
       load: async () => void (items = await store.load(folder, key)),
@@ -1804,6 +1881,7 @@ function createBoard(plugin, folder, body, opts) {
         const tags = opts.tags();
         const all = opts.rest ? showAll : !tags.length;
         open.toggleClass("is-hidden", !store.file(folder, key));
+        drawBadges();
         list.empty();
         list.removeClass("is-sorting"); // 끌어서 옮긴 뒤, 또는 끄는 중에 다시 그릴 때
         const tops = topsOf(items);
@@ -2106,7 +2184,9 @@ function createBoard(plugin, folder, body, opts) {
       sections.splice(at, 0, s);
     },
     select,
-    load: () => Promise.all(sections.map((s) => s.load())),
+    load: async () => {
+      [memorials] = await Promise.all([store.memorials(folder), ...sections.map((s) => s.load())]);
+    },
     // 수정하거나 날짜를 고르는 중이면 입력이 날아가지 않게 다음으로 미룸 (끝나면 다시 그려짐)
     draw: () => {
       if (closed) return;
@@ -2272,6 +2352,6 @@ module.exports = class JournalPlugin extends Plugin {
 
 // 테스트용
 Object.assign(module.exports, {
-  splitTags, tagName, searchTags, searchItems, setTags, topsOf, parseDoc, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput, tagLines,
+  splitTags, tagName, searchTags, searchItems, setTags, topsOf, parseDoc, memorialsOf, memorialSummary, countItems, setState, setText, memoToTask, removeItem, linesToMove, appendLines, linesFromInput, tagLines,
   siblingsOf, reorderItem, shiftDay, shiftMonth, Store, blueLevel, grayLevel, parseSource, actionsFor, suggestTarget, validKey, labelOf, heatRange, heatWeeksFor, render,
 });

@@ -434,6 +434,45 @@
   text-decoration: none;
 }
 
+/* 목표 메모: 숨은 글상자(::after)와 입력칸을 겹쳐, 글 길이만큼 높이가 늘어나게 함 */
+.goal-dash-memo {
+  display: grid;
+  margin-bottom: 8px;
+}
+.goal-dash .goal-dash-memo > textarea,
+.goal-dash-memo::after {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--background-modifier-border);
+  font-family: inherit;
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.goal-dash .goal-dash-memo > textarea {
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+}
+.goal-dash-memo::after {
+  content: attr(data-text) " "; /* 마지막 줄바꿈도 한 줄로 치게 */
+  visibility: hidden;
+}
+.goal-dash-memo-text {
+  margin-bottom: 8px;
+  padding: 0 4px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ───────── 선행지표 페이지 */
 .goal-dash-form {
   display: flex;
@@ -789,6 +828,8 @@
 }
 /* iOS: 16px 보다 작으면 입력할 때 화면이 확대됨 */
 .is-mobile .goal-dash input,
+.is-mobile .goal-dash .goal-dash-memo > textarea,
+.is-mobile .goal-dash-memo::after,
 .is-mobile .goal-dash select {
   font-size: 16px;
 }

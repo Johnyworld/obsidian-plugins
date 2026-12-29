@@ -56,18 +56,28 @@ const isBehind = (ind, a, b) => (a - b) * directionOf(ind) < 0;
 const valueAt = (ind, month) => ind.values.reduce((v, [m, x]) => (m <= month ? x : v), ind.from);
 
 // 앞 달보다 뒤로 갈 수 없고, 뒷달 기록이 더 뒤처지면 함께 끌어올림. 끌어올린 달들을 돌려줌
-function setValue(ind, month, value) {
+// value 가 null 이면 그 달의 기록을 지움 (앞의 기록을 따라가게 됨)
+// 앞날(current 뒤)의 기록이 바로 앞 기록과 같아지면 적어둘 뜻이 없으므로 지움
+function setValue(ind, month, value, current = monthOf(new Date())) {
+  if (value == null) {
+    ind.values = ind.values.filter(([m]) => m !== month);
+    return [];
+  }
   const floor = valueAt(ind, month - 1);
   const next = isBehind(ind, value, floor) ? floor : value;
   if (next === valueAt(ind, month)) return [];
   const raised = [];
+  let last = ind.from;
   ind.values = [...ind.values.filter(([m]) => m !== month), [month, next]]
     .sort((a, b) => a[0] - b[0])
-    .map(([m, x]) => {
-      if (m <= month || !isBehind(ind, x, next)) return [m, x];
-      raised.push(m);
-      return [m, next];
-    });
+    .map(([m, x]) => [m, m > month && isBehind(ind, x, next) ? next : x, x])
+    .filter(([m, x, before]) => {
+      const keep = m <= current || x !== last;
+      last = x;
+      if (keep && x !== before) raised.push(m);
+      return keep;
+    })
+    .map(([m, x]) => [m, x]);
   return raised;
 }
 // 시작·목표 수치를 고친 뒤에도 기록이 뒤로 가지 않게 맞춤
@@ -164,7 +174,7 @@ const isPast = (done, month) => done != null && done < month;
 
 // ─────────────────────────────── 블록 읽기·쓰기
 const HEADERS = {
-  goal: "# 목표: id, 이름, 순서",
+  goal: "# 목표: id, 이름, 순서, 메모",
   number: "# 선행지표 (숫자형 0): 목표id, 이름, 목표수치, 시작월, 목표월, 0, 곡선(각도), 그룹, 시작수치, {달: 현재수치}, 화살표 단위",
   todo: "# 선행지표 (투두형 1): 목표id, 이름, , 시작월, 목표월, 1, 완수월, {할 일, 완수월}",
 };
@@ -206,6 +216,10 @@ function splitFields(line) {
 const unquote = (v) => (/^"[\s\S]*"$/.test(v) && v.length > 1 ? v.slice(1, -1).replace(/""/g, '"') : v);
 const quote = (v) => (/[,"{}]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const cleanName = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
+// 목표 메모 (habit-calendar 와 같은 방식): 줄마다 앞뒤 공백과 빈 줄은 버리고 이어진 공백은 하나로 줄이고, 한 줄에 적히게 줄바꿈은 \n, 역슬래시는 \\ 로 씀
+const cleanMemo = (v) => String(v ?? "").split(/\r?\n/).map(cleanName).filter(Boolean).join("\n");
+const escapeMemo = (v) => v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+const unescapeMemo = (v) => v.replace(/\\([n\\])/g, (_, c) => (c === "n" ? "\n" : c));
 // 완수월. 0.6 까지는 1/0 이었으므로 1 은 이번 달(기간 밖이면 가까운 끝)로, 목표일이 있었으면 그 달로 읽음
 // → 달, 못 끝냈으면 null, 읽을 수 없으면 undefined
 function parseDone(text, ind, oldDate) {
@@ -217,9 +231,9 @@ function parseDone(text, ind, oldDate) {
 
 // 순서가 없으면 맨 뒤. 0.3 까지는 그 자리에 연도가 있었으므로 네 자리 숫자는 순서로 보지 않음
 function parseGoalLine(f) {
-  if (f.length < 2 || f.length > 3 || !/^\d+$/.test(f[0]) || !unquote(f[1])) return null;
-  if (f.length === 3 && !/^\d{1,4}$/.test(f[2])) return null;
-  return { id: +f[0], name: unquote(f[1]), order: f[2] && f[2].length < 4 ? +f[2] : Infinity };
+  if (f.length < 2 || f.length > 4 || !/^\d+$/.test(f[0]) || !unquote(f[1])) return null;
+  if (f[2] && !/^\d{1,4}$/.test(f[2])) return null;
+  return { id: +f[0], name: unquote(f[1]), order: f[2] && f[2].length < 4 ? +f[2] : Infinity, memo: cleanMemo(unescapeMemo(unquote(f[3] ?? ""))) };
 }
 // 목표의 기간 [시작, 끝] 달: 가장 이른 시작월 ~ 가장 늦은 목표월. 선행지표가 없으면 null
 function goalPeriod(goalId, indicators) {
@@ -300,7 +314,7 @@ const newIndicator = (goalId, type, start, end) => ({
 });
 
 function goalLine(g, index) {
-  return `${g.id}, ${quote(g.name)}, ${index + 1}`;
+  return `${g.id}, ${quote(g.name)}, ${index + 1}${g.memo ? `, ${quote(escapeMemo(g.memo))}` : ""}`;
 }
 function indicatorLine(i) {
   const f = [i.goalId, quote(i.name), i.type === NUMBER ? i.to : "", monthKey(i.start), monthKey(i.end), i.type];
@@ -355,7 +369,7 @@ function parseSource(source) {
   data.goals = data.goals
     .map((g, i) => [g, i])
     .sort(([a, i], [b, j]) => (a.order === b.order ? i - j : a.order - b.order))
-    .map(([{ id, name }]) => ({ id, name }));
+    .map(([{ id, name, memo }]) => ({ id, name, memo }));
   // 목표가 없는 선행지표는 보여줄 곳이 없으므로 읽지 못한 줄로 둠
   for (const [ind, line] of found) {
     if (data.goals.some((g) => g.id === ind.goalId)) data.indicators.push(ind);
@@ -475,6 +489,11 @@ const nextGoalId = (data) => {
   // 목표 줄을 읽지 못했어도 그 id 를 다시 쓰지 않게 읽지 못한 줄도 봄
   const others = data.extra.map((l) => +(/^(\d+)\s*,/.exec(l)?.[1] ?? 0));
   return Math.max(0, ...data.goals.map((g) => g.id), ...others) + 1;
+};
+const setMemo = (id, memo) => (data) => {
+  const goal = data.goals.find((g) => g.id === id);
+  if (!goal) return false;
+  goal.memo = cleanMemo(memo);
 };
 const removeGoal = (id) => (data) => {
   data.goals = data.goals.filter((g) => g.id !== id);
@@ -717,12 +736,13 @@ function drawChart(box, ind) {
 // `${path}:${lineStart}` → 보던 화면. 저장 후 다시 그려져도 유지
 //   month: 보는 달 (null 이면 이번 달), pages: 월간 뷰 위에 쌓인 화면들
 //   pending: 화살표로 바꾸고 아직 저장하지 않은 수치, edit: 입력 중인 칸 { key, value }, focus: 포커스가 있는 칸
+//   memos: 아직 저장하지 않은 목표 메모 (목표 id → 입력한 글)
 const viewState = new Map();
 
 // iOS: 버튼을 연타하면 블록 바깥에 커서가 생기면서 노트 편집기에 포커스가 가고 키보드가 올라옴
 // 탭의 기본 동작을 막고 click 만 직접 보냄. 입력칸은 포커스를 받아야 하므로 그대로 둠
 let lastTap = -Infinity; // 블록 안을 마지막으로 탭한 시각. 저장으로 블록이 새로 그려져도 이어지게 전역에 둠
-const FIELD = "select, input:not([type='checkbox'])";
+const FIELD = "select, textarea, input:not([type='checkbox'])";
 
 function ownTaps(root, state) {
   const starts = new Map(); // 손가락 id → 누른 자리와 버튼
@@ -786,7 +806,7 @@ function render(plugin, el, source, ctx) {
   const editable = !!info;
   const sKey = `${ctx.sourcePath}:${info ? info.lineStart : "?"}`;
   // 위치를 모르는 블록(임베드 등)끼리 화면이 섞이지 않게 저장하지 않음
-  const state = (editable && viewState.get(sKey)) || { view: null, month: null, pages: [], pending: [], timer: 0, edit: null, focus: null, savedAt: 0 };
+  const state = (editable && viewState.get(sKey)) || { view: null, month: null, pages: [], pending: [], timer: 0, edit: null, memos: new Map(), focus: null, savedAt: 0 };
   if (editable) viewState.set(sKey, state);
 
   const root = el.createDiv({ cls: "goal-dash" });
@@ -798,7 +818,7 @@ function render(plugin, el, source, ctx) {
   let finishInput = null;
   root.addEventListener("click", () => finishInput?.(), true);
   for (const t of ["keydown", "keypress", "keyup", "beforeinput", "input", "compositionstart", "compositionupdate", "compositionend", "copy", "cut", "paste"]) {
-    root.addEventListener(t, (e) => e.target.closest?.("input, select, button") && e.stopPropagation());
+    root.addEventListener(t, (e) => e.target.closest?.("input, textarea, select, button") && e.stopPropagation());
   }
   root.addEventListener("focusin", (e) => (state.focus = e.target.dataset?.key ?? null));
   root.addEventListener("focusout", () =>
@@ -809,13 +829,19 @@ function render(plugin, el, source, ctx) {
   );
 
   // 날이 바뀌면 이번 달·이번 주 수치를 다시 계산. 입력 중에는 건드리지 않음
-  const view = { state, paint, refresh: () => !state.pages.length && !state.focus && paint() };
+  const typingMemo = () => {
+    const doc = root.ownerDocument;
+    const id = root.contains(doc.activeElement) && doc.hasFocus() ? doc.activeElement.dataset.memo : null;
+    return id == null ? null : +id;
+  };
+  const view = { state, paint, typingMemo, refresh: () => !state.pages.length && !state.focus && paint() };
   const child = new MarkdownRenderChild(el);
   child.onload = () => plugin.views.add(view);
   const closePicker = () => picker && root.contains(picker.anchor) && picker.close();
   child.onunload = () => {
     closePicker();
     plugin.views.delete(view);
+    if (state.memos.size) saveSoon(); // 메모를 입력하다 노트를 닫은 경우
   };
   ctx.addChild(child);
 
@@ -824,11 +850,13 @@ function render(plugin, el, source, ctx) {
     clearTimeout(state.timer);
     const pending = state.pending;
     state.pending = [];
+    const memos = readyMemos();
     const raised = new Map(); // 함께 올라간 뒷달 안내
     const onRaise = (ind, months) => raised.set(ind.name, `${ind.name}: ${months.map(monthTitle).join(", ")} 수치도 ${fmt(valueAt(ind, months[0]))}(으)로 맞췄어요.`);
     const change = (d) => {
       if (edit?.(d) === false) return false;
       for (const p of pending) recordValue(p.ref, p.month, p.value, onRaise)(d); // 그사이 지운 지표면 넘어감
+      for (const [id, memo] of memos) setMemo(id, memo)(d);
     };
     const file = plugin.app.vault.getAbstractFileByPath(ctx.sourcePath);
     let saved = null;
@@ -847,6 +875,7 @@ function render(plugin, el, source, ctx) {
       draw();
       return false;
     }
+    for (const [id, memo] of memos) if (state.memos.get(id) === memo) state.memos.delete(id); // 저장하지 못했으면 남겨둠
     change(data);
     data = parseSource(serialize(data));
     state.savedAt = Date.now();
@@ -859,11 +888,21 @@ function render(plugin, el, source, ctx) {
     const p = state.pending.find((x) => x.month === month && x.ref.line === ref.line && x.ref.index === ref.index);
     if (p) p.value = value;
     else state.pending.push({ ref, month, value });
-    clearTimeout(state.timer);
-    // 손가락이 닿아 있을 때 저장하면 블록이 새로 그려져 그 탭이 사라지므로, 뗀 뒤에 저장
-    const flush = () => (state.touching ? (state.timer = setTimeout(flush, STEP_SAVE_MS)) : save());
-    state.timer = setTimeout(flush, STEP_SAVE_MS);
+    saveSoon();
   };
+  // 바로 저장하면 블록이 새로 그려져 이어지는 클릭이 사라지므로 조금 뒤에 저장
+  function saveSoon() {
+    clearTimeout(state.timer);
+    state.timer = setTimeout(() => {
+      if (state.touching) return saveSoon(); // 손가락이 닿아 있으면 그 탭도 사라지므로, 뗀 뒤에
+      if (state.pending.length || readyMemos().length) save();
+    }, STEP_SAVE_MS);
+  }
+  // 저장할 메모. 입력 중인 것은 다 쓰고 칸에서 나올 때 저장
+  function readyMemos() {
+    const typing = [...plugin.views].filter((v) => v.state === state).map((v) => v.typingMemo());
+    return [...state.memos].filter(([id]) => !typing.includes(id));
+  }
   // 아직 저장하지 않은 수치까지 반영한 그 달의 현재 수치
   const withPending = (ind) => {
     const copy = { ...ind };
@@ -1082,7 +1121,7 @@ function render(plugin, el, source, ctx) {
     input.addEventListener("focus", () => state.edit?.key !== key && input.select());
     input.addEventListener("input", () => {
       state.edit = { key, value: input.value };
-      input.toggleClass("is-invalid", parseNumber(input.value) == null);
+      input.toggleClass("is-invalid", input.value.trim() !== "" && parseNumber(input.value) == null);
     });
     input.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
@@ -1102,6 +1141,12 @@ function render(plugin, el, source, ctx) {
         finishInput = null;
         if (!input.isConnected) return; // 입력 중에 다시 그려져 사라진 칸. 새 칸에서 이어서 입력
         if (state.edit?.key === key) state.edit = null;
+        // 비우면 이 달의 기록을 지우고 앞 달 수치를 따라감
+        if (!input.value.trim() && withPending(ind).values.some(([x]) => x === month)) {
+          value = floor;
+          show();
+          setNow(ref, month, null);
+        }
         let next = parseNumber(input.value);
         if (next != null && next !== value && isBehind(ind, next, floor)) {
           const limit = directionOf(ind) > 0 ? "적게" : "크게";
@@ -1255,6 +1300,36 @@ function render(plugin, el, source, ctx) {
     });
   }
 
+  // 목표 메모: 입력칸이 글에 맞춰 늘어나고, 칸에서 나오면 저장
+  function drawMemo(goal) {
+    if (!editable) {
+      if (goal.memo) root.createDiv({ cls: "goal-dash-memo-text", text: goal.memo });
+      return;
+    }
+    const box = root.createDiv({ cls: "goal-dash-memo" });
+    const input = box.createEl("textarea", { attr: { rows: "1", placeholder: "메모를 입력하세요", "aria-label": `${goal.name} 메모` } });
+    input.dataset.key = `memo:${goal.id}`;
+    input.dataset.memo = String(goal.id);
+    const show = (text) => {
+      input.value = text;
+      fit();
+    };
+    // 같은 글을 담은 숨은 글상자(::after)가 높이를 정함. 화면에 붙기 전이나 폭이 바뀔 때도 맞음
+    const fit = () => (box.dataset.text = input.value);
+    show(state.memos.get(goal.id) ?? goal.memo ?? "");
+    input.addEventListener("input", () => {
+      state.memos.set(goal.id, input.value);
+      fit();
+    });
+    input.addEventListener("keydown", (e) => e.key === "Escape" && !e.isComposing && input.blur());
+    input.addEventListener("blur", () => {
+      if (!input.isConnected || !state.memos.has(goal.id)) return;
+      if (cleanMemo(input.value) !== (goal.memo ?? "")) return saveSoon();
+      state.memos.delete(goal.id); // 바뀐 내용이 없음
+      show(goal.memo ?? "");
+    });
+  }
+
   function drawGoal(page) {
     const goal = data.goals.find((g) => g.id === page.id);
     const list = data.indicators.filter((i) => i.goalId === goal.id);
@@ -1278,6 +1353,7 @@ function render(plugin, el, source, ctx) {
       );
       button(head, "+ 선행지표", () => openIndicator(goal.id, null), "is-end");
     }
+    drawMemo(goal);
     if (!list.length) root.createDiv({ cls: "goal-dash-empty", text: "아직 선행지표가 없어요. '+ 선행지표'로 추가해보세요." });
     list.forEach((ind, i) => {
       const ref = refOf(data, ind);
@@ -1624,4 +1700,4 @@ module.exports = class GoalDashboardPlugin extends Plugin {
 };
 
 // 테스트용
-Object.assign(module.exports, { parseSource, serialize, applyToText, splitFields, milestone, replan, valueAt, setValue, recordValue, monthPlan, weekFraction, percentOf, paceOf, readDraft, draftOf, changedFields, refOf, findIndicator, patchIndicator, toggleTodo, addIndicator, removeIndicator, moveIndicator, moveGoal, nextGoalId, removeGoal, parseMonth, monthKey, render });
+Object.assign(module.exports, { parseSource, serialize, applyToText, splitFields, milestone, replan, valueAt, setValue, recordValue, monthPlan, weekFraction, percentOf, paceOf, readDraft, draftOf, changedFields, refOf, findIndicator, patchIndicator, toggleTodo, addIndicator, removeIndicator, moveIndicator, moveGoal, nextGoalId, setMemo, removeGoal, parseMonth, monthKey, render });

@@ -924,6 +924,8 @@ function render(plugin, el, source, ctx) {
       saved = null;
     }
     if (saved == null) {
+      // 다음 저장 때 다시. 그사이 또 바꾼 수치는 새것을 둠
+      state.pending.unshift(...pending.filter((p) => !findPending(p.ref, p.month)));
       new Notice("저장하지 못했어요. 노트를 다시 열고 시도해주세요.");
       draw();
       return false;
@@ -937,8 +939,9 @@ function render(plugin, el, source, ctx) {
   }
   const save = async (edit) => (await commit(edit)) && draw();
 
+  const findPending = (ref, month) => state.pending.find((x) => x.month === month && x.ref.line === ref.line && x.ref.index === ref.index);
   const setNow = (ref, month, value) => {
-    const p = state.pending.find((x) => x.month === month && x.ref.line === ref.line && x.ref.index === ref.index);
+    const p = findPending(ref, month);
     if (p) p.value = value;
     else state.pending.push({ ref, month, value });
     saveSoon();

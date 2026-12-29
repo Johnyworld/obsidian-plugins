@@ -46,6 +46,21 @@
   min-width: 88px;
   text-align: center;
 }
+/* 월 뷰: 누르면 월 선택기 */
+.goal-dash button.goal-dash-title {
+  height: 24px;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: inherit;
+}
+.goal-dash button.goal-dash-title:is(:hover, [aria-expanded="true"]) {
+  background: var(--background-modifier-hover);
+}
+.is-mobile .goal-dash button.goal-dash-title {
+  height: 28px;
+}
 .goal-dash-icon {
   flex: none;
   padding: 4px;

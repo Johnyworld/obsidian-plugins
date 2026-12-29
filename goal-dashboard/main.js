@@ -1058,7 +1058,14 @@ function render(plugin, el, source, ctx) {
     const month = state.month ?? current;
     const head = root.createDiv({ cls: "goal-dash-head is-main" });
     iconButton(head, "chevron-left", `이전 ${unit}`, () => go(month - by));
-    head.createSpan({ cls: "goal-dash-title is-nav", text: title });
+    if (by === 1) {
+      // 월 뷰: 누르면 월 선택기로 한 번에 이동
+      const b = head.createEl("button", { cls: "goal-dash-title is-nav", text: title, attr: { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false" } });
+      b.addEventListener("click", () => {
+        if (picker?.anchor === b) return picker.close(true);
+        openMonthPicker(b, { label: "이동할 월", value: month, onPick: go });
+      });
+    } else head.createSpan({ cls: "goal-dash-title is-nav", text: title });
     iconButton(head, "chevron-right", `다음 ${unit}`, () => go(month + by));
     if (!isToday) button(head, today, () => go(current), "is-small");
     const right = head.createDiv({ cls: "goal-dash-right" });

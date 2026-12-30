@@ -323,6 +323,8 @@ Obsidian loads a single `main.js` per plugin, so code used by several plugins is
 | `taps.js` | Keeps rapid taps on iOS from focusing the note editor |
 | `drag-scroll.js` | Scrolls sideways by dragging with the mouse |
 | `confirm-modal.js` | Confirmation dialog |
+| `csv.js` | Reads CSV text into rows, and quotes a field |
+| `make-folder.js` | Creates the folders a file goes into |
 
 Edit the original, then copy it into the plugins:
 

@@ -313,6 +313,8 @@ const setGoal = (goal) => (data) => {
 };
 
 // ─────────────────────────────── 음식 CSV
+// ▼ shared/csv.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// CSV 를 줄마다 칸의 배열로. 칸 앞뒤 공백과 빈 줄은 버림
 function parseCsv(text, delim) {
   const rows = [];
   let row = [], field = "", quoted = false;
@@ -337,6 +339,7 @@ function parseCsv(text, delim) {
   return rows;
 }
 const quoteField = (v, delim) => (v.includes(delim) || /["\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+// ▲ shared/csv.js
 
 const COLUMNS = { name: ["음식", "이름", "음식명"], category: ["분류"], base: ["기준량"], unit: ["단위"], kcal: ["kcal", "칼로리"], protein: ["단백질(g)", "단백질", "단백질(gram)", "protein"] };
 const COLUMN_ORDER = ["name", "category", "base", "unit", "kcal", "protein"];
@@ -436,6 +439,8 @@ function findFoods(app, path) {
   const found = app.vault.getAbstractFileByPath(path);
   return found ?? (other && app.vault.getAbstractFileByPath(other)) ?? null;
 }
+// ▼ shared/make-folder.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// path 파일이 들어갈 폴더를 만듦
 async function makeFolder(app, path) {
   const parts = path.split("/").slice(0, -1);
   for (let i = 1; i <= parts.length; i++) {
@@ -443,6 +448,8 @@ async function makeFolder(app, path) {
     if (!(await app.vault.adapter.exists(dir))) await app.vault.createFolder(dir);
   }
 }
+// ▲ shared/make-folder.js
+
 // 예전 기본 위치에 있는 음식 파일을 새 위치로 옮김. 새 위치에 이미 있으면 건드리지 않음
 async function moveOldFoods(app) {
   const old = app.vault.getAbstractFileByPath(OLD_FOODS_PATH);

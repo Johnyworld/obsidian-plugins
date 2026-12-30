@@ -7,7 +7,7 @@ const VIEW_ALIAS = { calendar: "calendar", heatmap: "heatmap", list: "list", day
 const DEFAULT_FOLDER = "area/diary";
 const MEMORIAL = "memorial"; // 기념일 문서 이름 (일기와 같은 폴더)
 const MEMORIAL_COLOR = "var(--journal-memorial)";
-const MAX_DOTS = 8; // 달력 한 칸에 보이는 점 수. 넘으면 +n
+const MAX_LINES = 4; // 달력 한 칸에 보이는 항목 수. 넘으면 +n
 // 히트맵 진하기(%) 5단계: 보고 있는 기간에서 가장 많은 날 대비 비율로 정함
 const BLUE_LEVELS = [40, 55, 70, 85, 100];
 const GRAY_LEVELS = [8, 14, 20, 26, 32];
@@ -137,13 +137,17 @@ function topsOf(items) {
   return tops.filter((t) => t.it.text);
 }
 
+// 무엇으로 셀지: todo | done | memo | off(취소했거나 다른 문서로 옮긴 일). 제목·구분선·코드처럼 세지 않는 것은 null
+function countAs(it) {
+  if (!it.text) return null;
+  if (it.kind === "task") return it.state in ARROW ? "off" : it.state;
+  return it.fixed || (it.kind === "text" && /^(#{1,6}\s|[-*_]{3,}$)/.test(it.text)) ? null : "memo";
+}
 function countItems(items) {
-  const n = { todo: 0, done: 0, memo: 0, off: 0 }; // off: 취소했거나 다른 문서로 옮긴 일
+  const n = { todo: 0, done: 0, memo: 0, off: 0 };
   for (const it of items) {
-    if (!it.text) continue;
-    if (it.kind === "task") {
-      n[it.state in ARROW ? "off" : it.state]++;
-    } else if (!it.fixed && !(it.kind === "text" && /^(#{1,6}\s|[-*_]{3,}$)/.test(it.text))) n.memo++;
+    const as = countAs(it);
+    if (as) n[as]++;
   }
   return n;
 }
@@ -402,13 +406,14 @@ class Store {
       .map((f) => f.basename)
       .filter(validKey);
   }
-  // prefixes("2026" 또는 "2026-12" 의 목록)와 그 안에 드는 월·일 문서들 → Map(키 → 개수)
+  // prefixes("2026" 또는 "2026-12" 의 목록)와 그 안에 드는 월·일 문서들 → Map(키 → 개수와 센 항목들 items)
   // tags 가 있으면 그중 하나라도 붙은 항목만 셈
   async counts(folder, prefixes, tags = []) {
     const keys = this.keys(folder).filter((k) => prefixes.some((p) => k === p || k.startsWith(`${p}-`)));
     const count = async (k) => {
-      const items = topsOf(await this.load(folder, k)).map((t) => t.it);
-      return [k, countItems(tags.length ? items.filter((it) => hasTag(it, tags)) : items)];
+      let items = topsOf(await this.load(folder, k)).map((t) => t.it);
+      if (tags.length) items = items.filter((it) => hasTag(it, tags));
+      return [k, { ...countItems(items), items }];
     };
     return new Map(await Promise.all(keys.map(count)));
   }
@@ -504,6 +509,8 @@ class Store {
 // ─────────────────────────────── 글자 꾸미기: 링크, 굵게, 취소선, 코드
 const INLINE_RE =
   /!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|!?\[([^\]]+)\]\(([^)\s]+)\)|\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|(https?:\/\/[^\s<>]+)/g;
+// 꾸미기 표시를 뺀 글자만 (달력 칸)
+const plainText = (text) => text.replace(INLINE_RE, (all, ...m) => m[1] ?? m[2] ?? m.slice(0, 8).find((x) => x) ?? all);
 function renderInline(app, el, text, sourcePath) {
   let at = 0;
   for (const m of text.matchAll(INLINE_RE)) {
@@ -681,6 +688,7 @@ function openMonthPicker(anchor, opts) {
 // ─────────────────────────────── 날짜 선택기: 한 달 달력. 제목을 누르면 월 선택기로 바뀌고, 월을 고르면 돌아옴
 const WEEK_DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const monthNum = (key) => +key.slice(0, 4) * 12 + +key.slice(5, 7) - 1;
+const inRange = (key) => /^[1-9]\d{3}-/.test(key); // 1000년 ~ 9999년
 const shiftDay = (key, by) => {
   const [y, m, d] = key.split("-").map(Number);
   return dateKey(new Date(y, m - 1, d + by));
@@ -732,15 +740,21 @@ function openDatePicker(anchor, opts) {
       grid.createDiv({ cls: `rotein-picker-dow dow-${dow}`, text: WEEK_DAYS[dow] });
     }
     const lead = (new Date(y, m - 1, 1).getDay() - opts.weekStart + 7) % 7;
-    for (let i = 0; i < lead; i++) grid.createDiv();
-    const last = new Date(y, m, 0).getDate();
-    for (let d = 1; d <= last; d++) {
-      const key = keyOf(y, m - 1, d);
+    // 늘 여섯 주. 빈칸은 앞뒤 달의 날짜로 채움 (고를 수 있음)
+    for (let i = 0; i < 42; i++) {
+      const date = new Date(y, m - 1, 1 - lead + i);
+      const key = dateKey(date);
+      if (!inRange(key)) {
+        grid.createDiv();
+        continue;
+      }
+      const [dow, month, d] = [date.getDay(), date.getMonth() + 1, date.getDate()];
       const b = grid.createEl("button", {
-        cls: `dow-${new Date(y, m - 1, d).getDay()}`,
+        cls: `dow-${dow}`,
         text: String(d),
-        attr: { type: "button", "aria-label": `${y}년 ${m}월 ${d}일 (${WEEK_DAYS[new Date(y, m - 1, d).getDay()]})`, "aria-pressed": String(key === opts.value), tabindex: key === cursor ? "0" : "-1" },
+        attr: { type: "button", "aria-label": `${date.getFullYear()}년 ${month}월 ${d}일 (${WEEK_DAYS[dow]})`, "aria-pressed": String(key === opts.value), tabindex: key === cursor ? "0" : "-1" },
       });
+      b.toggleClass("is-outside", month !== m);
       b.toggleClass("is-selected", key === opts.value);
       b.toggleClass("is-current", key === today);
       b.addEventListener("click", () => pick(key));
@@ -748,7 +762,7 @@ function openDatePicker(anchor, opts) {
     }
   }
   function move(to, focus) {
-    if (/^[1-9]\d{3}-/.test(to)) cursor = to;
+    if (inRange(to)) cursor = to;
     draw(focus);
   }
 
@@ -1120,7 +1134,8 @@ function dragToScroll(scroll) {
 // ─────────────────────────────── 리스트 보기: 한 해의 문서를 날짜 순으로 (최신이 아래). 높이는 styles.css .journal-feed
 // 데이뷰도 함께 씀. scope: "2026"(그 해의 문서 모두) 또는 "2026-12-01"(팝오버처럼 그날, 그달, 그해 순)
 // state.feedAt: 보던 자리 { scope, top }. 블록이 다시 그려져도 유지하고, 없으면 오늘(지난해는 맨 끝)이 보이게 엶
-function createFeed(plugin, folder, scope, state) {
+function createFeed(plugin, cfg, scope, state) {
+  const { folder } = cfg;
   const { store } = plugin;
   const oneDay = rankOf(scope) === 0;
   const today = todayKey();
@@ -1140,7 +1155,7 @@ function createFeed(plugin, folder, scope, state) {
     else if (a.top < b.top) el.scrollTop -= b.top - a.top + 4;
     top = el.scrollTop;
   };
-  const board = createBoard(plugin, folder, inner, {
+  const board = createBoard(plugin, cfg, inner, {
     tags: () => state.tags,
     onSelect: () => (revealNext = true),
     onDraw: () => {
@@ -1254,7 +1269,7 @@ function render(plugin, el, source, ctx) {
     if (!cell) return;
     const same = pop?.owner === root && pop.key === cell.dataset.k;
     closePopover();
-    if (!same) openPopover(plugin, cfg.folder, root, cell.dataset.k, cell.getBoundingClientRect(), state.tags);
+    if (!same) openPopover(plugin, cfg, root, cell.dataset.k, cell.getBoundingClientRect(), state.tags);
   });
   // 라이브 프리뷰 편집기가 리스트의 입력을 가로채지 않도록
   for (const t of ["keydown", "keypress", "keyup", "beforeinput", "input", "compositionstart", "compositionupdate", "compositionend", "copy", "cut", "paste"])
@@ -1320,7 +1335,7 @@ function render(plugin, el, source, ctx) {
     if (scope) {
       if (feed?.scope !== scope || feed.today !== todayKey()) {
         feed?.close();
-        feed = createFeed(plugin, cfg.folder, scope, state);
+        feed = createFeed(plugin, cfg, scope, state);
       }
       await feed.load();
       if (mine !== turn) return;
@@ -1533,7 +1548,7 @@ function render(plugin, el, source, ctx) {
     const cell = root.querySelector(`[data-k="${day}"]`);
     if (!cell) return;
     cell.scrollIntoView({ block: "nearest", inline: "nearest" });
-    openPopover(plugin, cfg.folder, root, day, cell.getBoundingClientRect(), state.tags, found);
+    openPopover(plugin, cfg, root, day, cell.getBoundingClientRect(), state.tags, found);
   }
 
   // 보고 있는 기간의 합계 (점 모양 설명을 겸함)
@@ -1583,12 +1598,11 @@ function render(plugin, el, source, ctx) {
       cell.toggleClass("is-today", k === tKey);
       cell.toggleClass("is-future", k > tKey);
       cell.createDiv({ cls: "journal-num", text: String(d) });
-      const dots = cell.createDiv({ cls: "journal-dots" });
-      const all = (memorials.get(k.slice(5)) ?? []).map(() => "memorial");
-      if (c) all.push(...["todo", "done", "memo"].flatMap((s) => Array(c[s]).fill(s)));
-      const shown = all.length > MAX_DOTS ? all.slice(0, MAX_DOTS - 1) : all;
-      for (const s of shown) dots.createSpan({ cls: `journal-dot is-${s}` });
-      if (all.length > shown.length) dots.createSpan({ cls: "journal-more", text: `+${all.length - shown.length}` });
+      // 기념일, 할 일, 한 일, 메모 순. 한 항목에 한 줄
+      const all = [...(memorials.get(k.slice(5)) ?? [])];
+      for (const s of ["todo", "done", "memo"]) for (const it of c?.items ?? []) if (countAs(it) === s) all.push(it.text);
+      for (const text of all.slice(0, MAX_LINES)) cell.createDiv({ cls: "journal-line", text: plainText(text) });
+      if (all.length > MAX_LINES) cell.createDiv({ cls: "journal-line", text: `+${all.length - MAX_LINES}` });
     }
   }
 
@@ -1715,7 +1729,7 @@ function actionsFor(key, it) {
   ];
 }
 
-// 날짜·연 입력칸의 처음 값, 연 할 일의 월을 고를 때 처음 보여줄 월
+// 연 입력칸의 처음 값, 날짜·월 선택기에서 처음 보여줄 자리
 function suggestTarget(key, mode) {
   const [y, m, d] = key.split("-").map(Number);
   const t = todayKey();
@@ -1729,7 +1743,7 @@ function suggestTarget(key, mode) {
 
 // ─────────────────────────────── 문서별 항목 목록 (팝오버와 리스트 보기가 함께 씀)
 // opts: { tags(): 필터(있으면 그중 하나라도 붙은 항목만 보여줌), found?(처음부터 골라 둘 항목), rest?('다른 항목 n개 보기'), onSelect?(), onDraw?() }
-function createBoard(plugin, folder, body, opts) {
+function createBoard(plugin, { folder, weekStart }, body, opts) {
   const { app, store } = plugin;
   let sel = opts.found ?? null; // 고른 항목 { key, line, raw, mode }
   let editor = null; // 수정 중인 입력칸 { commit }
@@ -2057,17 +2071,19 @@ function createBoard(plugin, folder, body, opts) {
 
     if (subs.length) drawSubs(wrap, key, subs);
     const box = wrap.createDiv({ cls: "journal-actions" });
-    if (sel.mode && sel.mode !== "delete") return drawPicker(box, key, it, sel.mode);
+    if (sel.mode && sel.mode !== "delete") return drawYear(box, key, it);
     for (const a of actions) {
       const sure = a.mode === "delete" && sel.mode === "delete";
       const b = box.createEl("button", { cls: "journal-action" });
       setIcon(b.createSpan({ cls: "journal-action-icon" }), a.icon);
       b.createSpan({ text: sure ? (subs.length ? `한 번 더 누르면 하위 메모 ${subs.length}개까지 삭제` : "한 번 더 누르면 삭제") : a.label });
       b.toggleClass("is-danger", sure);
-      if (a.mode === "month" || a.mode === "tag") b.setAttrs({ "aria-haspopup": "dialog", "aria-expanded": "false" });
+      if (["date", "continue", "month", "tag"].includes(a.mode)) b.setAttrs({ "aria-haspopup": "dialog", "aria-expanded": "false" });
       b.addEventListener("click", () => {
         const { state, to, act, mode } = a;
         if (sure) run(() => store.remove(folder, key, it));
+        else if (mode === "date") pickDate(b, key, it, "옮길 날짜", moveTo);
+        else if (mode === "continue") pickDate(b, key, it, "이어서 할 날짜", continueTo);
         else if (mode === "month") pickMonth(b, key, it);
         else if (mode === "tag") pickTags(b, key, it);
         else if (mode) select({ ...sel, mode });
@@ -2113,7 +2129,20 @@ function createBoard(plugin, folder, body, opts) {
     new ResizeObserver(show).observe(box); // 화면에 붙기 전에 그렸거나 폭이 바뀌었을 때
   }
 
-  // 월은 버튼 아래에 월 선택기를 띄우고, 고르면 바로 옮김
+  // 날짜는 버튼 아래에 날짜 선택기를 띄우고, 고르면 바로 옮김. go: moveTo | continueTo (완료 후 이어서)
+  function pickDate(b, key, it, label, go) {
+    if (picker?.anchor === b) return picker.close(true);
+    const value = rankOf(key) === 0 ? key : null;
+    openDatePicker(b, {
+      label,
+      value,
+      cursor: suggestTarget(key, "date"),
+      weekStart,
+      onPick: (to) => to !== value && go(key, it, to),
+    });
+  }
+
+  // 월도 같은 방식으로 월 선택기에서
   function pickMonth(b, key, it) {
     if (picker?.anchor === b) return picker.close(true);
     const value = rankOf(key) === 1 ? monthNum(key) : null;
@@ -2163,20 +2192,18 @@ function createBoard(plugin, folder, body, opts) {
     input.setSelectionRange(input.value.length, input.value.length);
   }
 
-  // mode: date | year (옮기기), continue (완료 후 이어서 할 날짜)
-  function drawPicker(box, key, it, mode) {
-    const year = mode === "year";
+  // 다른 연도로 옮기기
+  function drawYear(box, key, it) {
     const input = box.createEl("input", {
       cls: "journal-picker",
-      attr: { type: year ? "number" : "date", "aria-label": year ? "연도" : mode === "continue" ? "이어서 할 날짜" : "날짜" },
+      attr: { type: "number", "aria-label": "연도" },
     });
-    input.value = suggestTarget(key, mode);
-    const ok = box.createEl("button", { cls: "journal-action is-cta", text: mode === "continue" ? "이어서" : "보내기" });
+    input.value = suggestTarget(key, "year");
+    const ok = box.createEl("button", { cls: "journal-action is-cta", text: "보내기" });
     const back = box.createEl("button", { cls: "journal-action", text: "뒤로" });
-    const len = year ? 4 : 10;
-    const valid = () => input.value.length === len && validKey(input.value) && input.value !== key;
+    const valid = () => input.value.length === 4 && validKey(input.value) && input.value !== key;
     const check = () => (ok.disabled = !valid());
-    const submit = () => valid() && (mode === "continue" ? continueTo : moveTo)(key, it, input.value);
+    const submit = () => valid() && moveTo(key, it, input.value);
     input.addEventListener("input", check);
     onEnter(input, submit);
     ok.addEventListener("click", submit);
@@ -2199,7 +2226,7 @@ function createBoard(plugin, folder, body, opts) {
     load: async () => {
       [memorials] = await Promise.all([store.memorials(folder), ...sections.map((s) => s.load())]);
     },
-    // 수정하거나 날짜를 고르는 중이면 입력이 날아가지 않게 다음으로 미룸 (끝나면 다시 그려짐)
+    // 수정하거나 연도를 적는 중이면 입력이 날아가지 않게 다음으로 미룸 (끝나면 다시 그려짐)
     draw: () => {
       if (closed) return;
       const busy = !!sel?.mode;
@@ -2235,7 +2262,8 @@ function createBoard(plugin, folder, body, opts) {
 }
 
 // tags: 블록에서 고른 필터 / found: 처음부터 골라 둘 항목 (검색 결과)
-async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = null) {
+async function openPopover(plugin, cfg, owner, dayKey, rect, tags, found = null) {
+  const { folder } = cfg;
   const keys = [dayKey, dayKey.slice(0, 7), dayKey.slice(0, 4)];
   const el = createDiv({ cls: "journal-pop", attr: { role: "dialog", "aria-label": labelOf(dayKey, true) } });
   el.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -2243,7 +2271,7 @@ async function openPopover(plugin, folder, owner, dayKey, rect, tags, found = nu
 
   let closed = false;
   const body = el.createDiv({ cls: "journal-pop-body" });
-  const board = createBoard(plugin, folder, body, { tags: () => tags, found, rest: true });
+  const board = createBoard(plugin, cfg, body, { tags: () => tags, found, rest: true });
   keys.forEach((key, i) => board.add(key, { close: i === 0, add: true }));
 
   // ── 위치: 칸 아래, 화면 밖이면 위로 / 좌우는 화면 안으로. 키보드가 올라오면 보이는 영역 안으로

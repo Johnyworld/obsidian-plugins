@@ -30,6 +30,10 @@
 .rotein-picker.is-days .rotein-picker-grid button.dow-0:not(.is-selected) {
   color: var(--color-red);
 }
+/* 앞뒤 달의 날짜 */
+.rotein-picker.is-days .rotein-picker-grid button.is-outside:not(.is-selected) {
+  opacity: 0.45;
+}
 .is-mobile .rotein-picker.is-days {
   width: min(324px, calc(100vw - 16px));
 }

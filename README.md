@@ -273,7 +273,7 @@ Tags are the `#tag`s at the very end of an item. A `#tag` in the middle is plain
 
 ### Calendar, heatmap, list and day
 
-- **Calendar:** each day shows a dot per item: blue ring to do, green done, gray memo, red birthday or anniversary. Cancelled and moved items aren't counted. Click the month in the header to jump to any other month.
+- **Calendar:** as wide as the note. Each day lists its birthdays and anniversaries, to-dos, done items and memos, one line each, up to four and then `+n`. Cancelled and moved items aren't shown. Click the month in the header to jump to any other month.
 - **Heatmap:** opens at `최근`, as many recent weeks as fit the block's width. `<` goes to this calendar year and earlier ones, `>` to next year and later ones. A year that doesn't fit scrolls sideways; you can drag it with the mouse. The more a day has (to-dos, done and memos together), the darker the blue. A day with none of these is gray: the more to-dos its month and year have, plus its own cancelled and moved ones, the darker. Both colors have five shades, relative to the busiest day shown: blue always gives that day the darkest shade, gray starts from the lightest when there are fewer than five.
 - **List:** one year at a time, everything the day popover would show, oldest at the top and newest at the bottom. The year's own note comes first and each month's note before its days. It opens at today (a past year at its end), grows up to a maximum height and then scrolls. Items work as in the day popover below. Today always has a field for adding; on the other notes the `+` button opens and closes one. Text you haven't saved is saved when you leave the list, and an edit is saved when you click elsewhere.
 - **Day:** one day at a time, opening at today. `<` and `>` move by a day; click the date to pick another one, and the month in that picker to jump further. Below the day come its month and its year, as in the popover; the totals in the header count only the day. Items work as in the list, and there is always a field for adding.
@@ -292,7 +292,7 @@ List them in `memorial.md`, in the same folder as the diary notes. They come bac
 
 `1월 10일: 홍길동` on one line works too. Separate several names with commas.
 
-- **Calendar:** a red dot for each one.
+- **Calendar:** the first lines of the day.
 - **Heatmap:** a red dot in the middle of the day.
 - **Popover and list:** badges next to the date, which scroll sideways when they don't fit. The list also shows dates that have nothing but these, except while a tag filter is on.
 - **Day:** badges above the day's items.

@@ -2,6 +2,7 @@
 // ─────────────────────────────── 날짜 선택기: 한 달 달력. 제목을 누르면 월 선택기로 바뀌고, 월을 고르면 돌아옴
 const WEEK_DAYS = ["일", "월", "화", "수", "목", "금", "토"];
 const monthNum = (key) => +key.slice(0, 4) * 12 + +key.slice(5, 7) - 1;
+const inRange = (key) => /^[1-9]\d{3}-/.test(key); // 1000년 ~ 9999년
 const shiftDay = (key, by) => {
   const [y, m, d] = key.split("-").map(Number);
   return dateKey(new Date(y, m - 1, d + by));
@@ -53,15 +54,21 @@ function openDatePicker(anchor, opts) {
       grid.createDiv({ cls: `rotein-picker-dow dow-${dow}`, text: WEEK_DAYS[dow] });
     }
     const lead = (new Date(y, m - 1, 1).getDay() - opts.weekStart + 7) % 7;
-    for (let i = 0; i < lead; i++) grid.createDiv();
-    const last = new Date(y, m, 0).getDate();
-    for (let d = 1; d <= last; d++) {
-      const key = keyOf(y, m - 1, d);
+    // 늘 여섯 주. 빈칸은 앞뒤 달의 날짜로 채움 (고를 수 있음)
+    for (let i = 0; i < 42; i++) {
+      const date = new Date(y, m - 1, 1 - lead + i);
+      const key = dateKey(date);
+      if (!inRange(key)) {
+        grid.createDiv();
+        continue;
+      }
+      const [dow, month, d] = [date.getDay(), date.getMonth() + 1, date.getDate()];
       const b = grid.createEl("button", {
-        cls: `dow-${new Date(y, m - 1, d).getDay()}`,
+        cls: `dow-${dow}`,
         text: String(d),
-        attr: { type: "button", "aria-label": `${y}년 ${m}월 ${d}일 (${WEEK_DAYS[new Date(y, m - 1, d).getDay()]})`, "aria-pressed": String(key === opts.value), tabindex: key === cursor ? "0" : "-1" },
+        attr: { type: "button", "aria-label": `${date.getFullYear()}년 ${month}월 ${d}일 (${WEEK_DAYS[dow]})`, "aria-pressed": String(key === opts.value), tabindex: key === cursor ? "0" : "-1" },
       });
+      b.toggleClass("is-outside", month !== m);
       b.toggleClass("is-selected", key === opts.value);
       b.toggleClass("is-current", key === today);
       b.addEventListener("click", () => pick(key));
@@ -69,7 +76,7 @@ function openDatePicker(anchor, opts) {
     }
   }
   function move(to, focus) {
-    if (/^[1-9]\d{3}-/.test(to)) cursor = to;
+    if (inRange(to)) cursor = to;
     draw(focus);
   }
 

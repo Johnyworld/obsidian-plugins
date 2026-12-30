@@ -354,6 +354,11 @@ button.rotein-badge.rotein-badge:hover {
   text-align: left;
   white-space: normal;
 }
+/* 키보드로 고르고 있는 보기 */
+.jlpt-hanja .jlpt-hanja-options button:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--interactive-accent);
+}
 .jlpt-hanja-key {
   flex: none;
   color: var(--text-faint);

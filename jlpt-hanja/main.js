@@ -382,6 +382,7 @@ function guardEditorFocus(plugin, rootSelector) {
 }
 // ▲ shared/taps.js
 
+const OPTION_COLS = 2; // 뜻 보기의 열 수. styles.css 의 .jlpt-hanja-options 와 같아야 함
 const stageName = (stage) => (stage === 0 ? "새 한자" : stage === DONE_STAGE ? "외움" : `${stage}단계`);
 
 // 진행 중인 퀴즈는 plugin.session 에 둠. 스크롤하거나 노트를 옮겨 블록이 다시 그려져도 이어짐
@@ -404,10 +405,21 @@ class HanjaView extends MarkdownRenderChild {
     }
     this.root.addEventListener("keydown", (e) => {
       if ((!e.metaKey && !e.ctrlKey) || e.target.matches("input, [contenteditable]")) e.stopPropagation();
+      // Enter 를 누르고 있어도 다음 화면의 버튼까지 눌리지 않게
+      if (e.key === "Enter" && e.repeat) return e.preventDefault();
       const q = this.plugin.session?.q;
-      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || q?.readingOk == null || q.pick || !/^[1-8]$/.test(e.key)) return;
-      e.preventDefault();
-      if (q.options[e.key - 1]) this.pick(q.options[e.key - 1]);
+      if (e.metaKey || e.ctrlKey || e.altKey || q?.readingOk == null || q.pick) return;
+      // 뜻 고르기: 화살표로 옮기고 Enter 로 고름 (Enter 는 버튼의 기본 동작). 숫자는 바로 고름
+      const move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -OPTION_COLS, ArrowDown: OPTION_COLS }[e.key];
+      if (move) {
+        e.preventDefault();
+        const buttons = [...this.root.querySelectorAll(".jlpt-hanja-options button")];
+        const now = buttons.indexOf(e.target);
+        (now < 0 ? buttons[0] : buttons[now + move])?.focus({ preventScroll: true });
+      } else if (!e.repeat && /^[1-8]$/.test(e.key)) {
+        e.preventDefault();
+        if (q.options[e.key - 1]) this.pick(q.options[e.key - 1]);
+      }
     });
     this.plugin.views.add(this);
     this.draw();
@@ -693,7 +705,7 @@ class HanjaView extends MarkdownRenderChild {
       b.createSpan({ cls: "jlpt-hanja-key", text: String(i + 1) });
       b.createSpan({ text: meaningText(o) });
     });
-    if (focus) this.root.focus({ preventScroll: true }); // 숫자 키로 고를 수 있게
+    if (focus) box.firstChild.focus({ preventScroll: true }); // 키보드로 고를 수 있게 1번부터
   }
 
   async pick(option) {

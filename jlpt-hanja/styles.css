@@ -217,6 +217,23 @@ button.rotein-badge.rotein-badge:hover {
 .jlpt-hanja-title {
   font-weight: var(--font-semibold);
 }
+.jlpt-hanja-head > :nth-child(2) {
+  margin-left: auto;
+}
+.jlpt-hanja-exit.clickable-icon {
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px 0; /* 줄 높이를 늘리지 않음 */
+  padding: 4px;
+  color: var(--text-muted);
+}
+.is-mobile .jlpt-hanja-exit.clickable-icon {
+  width: 36px;
+  height: 36px;
+  margin: -10px 0;
+  padding: 8px;
+}
 .jlpt-hanja-bar {
   height: 4px;
   margin: 8px 0 14px;
@@ -258,6 +275,13 @@ button.rotein-badge.rotein-badge:hover {
 }
 .jlpt-hanja-foot .jlpt-hanja-note {
   margin-right: auto;
+}
+/* 오늘 퀴즈를 마쳤어요 */
+.jlpt-hanja-today {
+  margin-top: 14px;
+}
+.jlpt-hanja-today + .jlpt-hanja-foot {
+  margin-top: 8px;
 }
 /* 새 한자 ‹ 10 › 복습 27개 */
 .jlpt-hanja-foot .jlpt-hanja-note:has(+ .rotein-stepper) {

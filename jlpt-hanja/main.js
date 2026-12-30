@@ -7,6 +7,9 @@ const SESSIONS_PATH = "resource/jlpt-han/sessions.csv"; // 날짜마다의 퀴�
 const PROGRESS_HEAD = "id,단계,출제일,배운 날";
 const SESSIONS_HEAD = "날짜,맞힘,틀림,완료,새 한자";
 const NEW_PER_DAY = 10; // 새 한자 수를 고르지 않았을 때
+const MIN_PER_DAY = 5; // 시작할 때 고를 수 있는 새 한자 수. 남은 한자가 적으면 남은 만큼
+const MAX_PER_DAY = 50;
+const COUNT_STEP = 5; // 새 한자 수를 화살표로 바꾸는 단위
 const OPTION_COUNT = 8;
 const LAST_STAGE = 7;
 const DONE_STAGE = LAST_STAGE + 1; // 7번 맞혀 다 외운 한자
@@ -122,13 +125,15 @@ function answered(rec, correct, day) {
   return { stage: next, due: next === DONE_STAGE ? "" : plusDays(day, INTERVALS[next]), learned };
 }
 
+const learnedOn = (progress, day) => [...progress.values()].filter((r) => r.learned === day).length;
+
 // day 에 풀 한자들. 복습은 언제나 전부, 새 한자는 그날 이미 배운 것을 포함해 newCount 개까지
 // max: 고를 수 있는 가장 많은 새 한자 수
 function planDay(han, progress, day, newCount) {
   const due = han.filter((h) => isDue(progress.get(h.id), day));
   // 새 한자는 틀려서 돌아온 것 먼저, 그다음 목록 순서대로
   const fresh = [...due.filter((h) => progress.get(h.id)?.stage === 0), ...due.filter((h) => !progress.has(h.id))];
-  const learnedToday = [...progress.values()].filter((r) => r.learned === day).length;
+  const learnedToday = learnedOn(progress, day);
   return {
     review: due.filter((h) => !isNew(progress.get(h.id))),
     learn: fresh.slice(0, Math.max(0, (newCount ?? NEW_PER_DAY) - learnedToday)),
@@ -198,7 +203,8 @@ async function load(app) {
 }
 
 // 답 하나를 저장하고 새 기록을 돌려줌. 그사이 다른 기기에서 이미 푼 한자면 그 기록을 그대로 둠
-async function saveAnswer(app, id, correct, day, done, goal) {
+// more: 마친 뒤 더 하는 중. 첫 답부터 그날을 안 마친 것으로 되돌려, 하다 말아도 이어서 할 수 있게 함
+async function saveAnswer(app, id, correct, day, done, goal, more) {
   let rec, applied;
   await editFile(app, PROGRESS_PATH, (text) => {
     const old = parseProgress(text).get(id);
@@ -209,6 +215,7 @@ async function saveAnswer(app, id, correct, day, done, goal) {
   if (applied || done) {
     await editFile(app, SESSIONS_PATH, (text) => {
       const s = parseSessions(text).get(day) ?? { right: 0, wrong: 0, done: false, goal };
+      if (more) Object.assign(s, { done: false, goal });
       if (applied) s[correct ? "right" : "wrong"]++;
       return putRow(text, SESSIONS_HEAD, [day, s.right, s.wrong, done || s.done ? "O" : "", s.goal ?? goal]);
     });
@@ -471,13 +478,9 @@ class HanjaView extends MarkdownRenderChild {
     head.createSpan({ cls: "jlpt-hanja-title", text: "JLPT 한자" });
     this.stageBar(counts, han.length);
 
+    if (today?.done) return this.drawMore(today, planDay(han, progress, day, 0), learnedOn(progress, day), day);
     const foot = this.root.createDiv({ cls: "jlpt-hanja-foot" });
     const note = foot.createDiv({ cls: "jlpt-hanja-note" });
-    if (today?.done) {
-      note.setText(`오늘 퀴즈를 마쳤어요. 맞힘 ${today.right}개, 틀림 ${today.wrong}개`);
-      this.button(foot, "내일 다시 할 수 있어요", () => {}, "mod-cta").disabled = true;
-      return;
-    }
     const newCount = this.newCount(today, day);
     const { learn, review, max } = planDay(han, progress, day, newCount);
     // 하다 만 퀴즈는 처음에 정한 새 한자 수를 그대로 따름
@@ -485,14 +488,42 @@ class HanjaView extends MarkdownRenderChild {
     else if (!max && !review.length) note.setText("오늘은 풀 한자가 없어요.");
     else {
       note.setText("새 한자");
-      this.stepper(foot, Math.min(newCount, max), review.length ? 0 : 1, max, (n) => {
+      const most = Math.min(MAX_PER_DAY, max);
+      this.stepper(foot, "오늘 배울 새 한자 수", Math.min(newCount, most), Math.min(MIN_PER_DAY, most), most, (n) => {
         start.disabled = n == null;
         if (n != null) this.plugin.goal = { day, count: n };
-      });
+      }, COUNT_STEP);
       foot.createDiv({ cls: "jlpt-hanja-note jlpt-hanja-review", text: `복습 ${review.length}개` });
     }
     const start = this.button(foot, today ? "이어서 하기" : "퀴즈 시작", () => this.start(start), "mod-cta");
     start.disabled = !(learn.length + review.length);
+  }
+
+  // 오늘 퀴즈를 마친 뒤: 결과와, 새 한자를 더 배우는 버튼
+  drawMore(today, { review, max }, learned, day) {
+    this.root.createDiv({ cls: "jlpt-hanja-note jlpt-hanja-today", text: `오늘 퀴즈를 마쳤어요. 맞힘 ${today.right}개, 틀림 ${today.wrong}개` });
+    const left = max - learned; // 더 배울 수 있는 새 한자
+    const count = Math.min(this.moreCount(day), left);
+    const foot = this.root.createDiv({ cls: "jlpt-hanja-foot" });
+    if (left) {
+      foot.createDiv({ cls: "jlpt-hanja-note", text: "새 한자 더 풀기" });
+      this.stepper(foot, "더 풀 새 한자 수", count, 0, left, (n) => {
+        if (n != null) this.plugin.more = { day, count: n };
+        sync(n);
+      }, COUNT_STEP);
+    }
+    if (review.length) foot.createDiv({ cls: "jlpt-hanja-note jlpt-hanja-review", text: `복습 ${review.length}개` });
+    const start = this.button(foot, "", () => this.start(start, true), "mod-cta");
+    // 더 풀 것이 없으면 꺼 둠. 두 글은 폭이 같아 버튼 크기가 그대로임
+    const sync = (n) => {
+      start.disabled = !(n == null ? 0 : n + review.length);
+      start.setText(start.disabled ? "내일 또 봐요" : "퀴즈 더 풀기");
+    };
+    sync(count);
+  }
+
+  moreCount(day) {
+    return this.plugin.more?.day === day ? this.plugin.more.count : 0;
   }
 
   // 오늘의 새 한자 수: 하다 만 퀴즈에서 정한 수, 첫 화면에서 고른 수, 기본값 순서
@@ -516,19 +547,20 @@ class HanjaView extends MarkdownRenderChild {
     for (const stage of stages) badge(legend, { text: `${stageName(stage)} ${counts[stage]}`, dot: color(stage) });
   }
 
-  // ‹ 10 › : 오늘 배울 새 한자 수. min 부터 max 까지. onChange(수), 잘못된 값을 입력하는 동안은 onChange(null)
-  stepper(parent, value, min, max, onChange) {
+  // ‹ 10 › : 새 한자 수. min 부터 max 까지. onChange(수), 잘못된 값을 입력하는 동안은 onChange(null)
+  // step: 화살표로 바꾸는 단위. 그 배수로 맞춤 (7 에서 5 단위로 늘리면 10)
+  stepper(parent, label, value, min, max, onChange, step = 1) {
     const box = parent.createDiv({ cls: "rotein-stepper" });
     let count = value;
-    const arrow = (icon, label, d) => {
+    const arrow = (icon, label, next) => {
       const b = box.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label, type: "button" } });
       setIcon(b, icon);
-      b.addEventListener("click", () => set(count + d));
+      b.addEventListener("click", () => set(next()));
       return b;
     };
-    const dec = arrow("chevron-left", "새 한자 1개 줄이기", -1);
-    const input = ghostField(box, { label: "오늘 배울 새 한자 수", value: String(value), integer: true, onCancel: () => set(count) });
-    const inc = arrow("chevron-right", "새 한자 1개 늘리기", 1);
+    const dec = arrow("chevron-left", `새 한자 ${step}개 줄이기`, () => (Math.ceil(count / step) - 1) * step);
+    const input = ghostField(box, { label, value: String(value), integer: true, onCancel: () => set(count) });
+    const inc = arrow("chevron-right", `새 한자 ${step}개 늘리기`, () => (Math.floor(count / step) + 1) * step);
     const sync = () => {
       dec.disabled = count <= min;
       inc.disabled = count >= max;
@@ -560,7 +592,8 @@ class HanjaView extends MarkdownRenderChild {
     bar.createDiv().style.width = `${total ? (n / total) * 100 : 0}%`;
   }
 
-  async start(button) {
+  // more: 오늘 퀴즈를 마친 뒤 더 하기
+  async start(button, more = false) {
     button.disabled = true;
     try {
       if (!(await this.app.vault.adapter.exists(HAN_PATH))) await editFile(this.app, HAN_PATH, () => DEFAULT_HAN);
@@ -568,12 +601,12 @@ class HanjaView extends MarkdownRenderChild {
       const { han, progress, sessions } = await load(this.app);
       const day = todayKst();
       const today = sessions.get(day);
-      const goal = this.newCount(today, day);
+      const goal = more ? learnedOn(progress, day) + this.moreCount(day) : this.newCount(today, day);
       const { learn, review } = planDay(han, progress, day, goal);
       const right = today?.right ?? 0, wrongCount = today?.wrong ?? 0; // 하다 만 퀴즈면 그때까지의 개수
-      if (!this.plugin.session && !today?.done && learn.length + review.length) {
+      if (!this.plugin.session && !!today?.done === more && learn.length + review.length) {
         const quiz = shuffle([...learn, ...review]).map((h) => ({ ...h, stage: progress.get(h.id)?.stage ?? 0 }));
-        this.plugin.session = { day, goal, han, learn, learnAt: 0, quiz, at: 0, q: null, right, wrongCount, wrong: [] };
+        this.plugin.session = { day, goal, more, han, learn, learnAt: 0, quiz, at: 0, q: null, right, wrongCount, wrong: [] };
       }
     } catch (e) {
       console.error("jlpt-hanja", e);
@@ -583,10 +616,22 @@ class HanjaView extends MarkdownRenderChild {
   }
 
   // ───────── 새 한자 알려주기
+  // 첫 화면으로. 남은 한자는 오늘 이어서 풀 수 있음
+  leave() {
+    this.plugin.session = null;
+    this.update();
+  }
+
   progressHead(left, right, n, total) {
     const head = this.root.createDiv({ cls: "jlpt-hanja-head" });
     head.createSpan({ cls: "jlpt-hanja-title", text: left });
     head.createSpan({ cls: "jlpt-hanja-muted", text: right });
+    // 퀴즈 중에는 첫 화면으로 나가는 버튼. 답한 것까지는 이미 저장되어 있음
+    if (this.plugin.session.at < this.plugin.session.quiz.length) {
+      const exit = head.createEl("button", { cls: "clickable-icon jlpt-hanja-exit", attr: { "aria-label": "첫 화면으로 나가기", type: "button" } });
+      setIcon(exit, "x");
+      exit.addEventListener("click", () => this.leave());
+    }
     this.bar(n, total);
   }
 
@@ -732,7 +777,8 @@ class HanjaView extends MarkdownRenderChild {
     q.pick = option;
     q.ok = q.readingOk && option.id === h.id;
     try {
-      q.rec = await saveAnswer(this.app, h.id, q.ok, s.day, s.at === s.quiz.length - 1, s.goal);
+      q.rec = await saveAnswer(this.app, h.id, q.ok, s.day, s.at === s.quiz.length - 1, s.goal, s.more);
+      this.plugin.more = null; // 답하기 전에 나가면 고른 수가 그대로 남음
       if (q.ok) s.right++;
       else {
         s.wrongCount++;
@@ -779,10 +825,7 @@ class HanjaView extends MarkdownRenderChild {
       }
     } else this.root.createDiv({ cls: "jlpt-hanja-note", text: s.wrongCount ? "이어서 푼 한자는 모두 맞혔어요." : "모두 맞혔어요." });
     const foot = this.root.createDiv({ cls: "jlpt-hanja-foot" });
-    this.button(foot, "첫 화면으로", () => {
-      this.plugin.session = null;
-      this.update();
-    }, "mod-cta");
+    this.button(foot, "첫 화면으로", () => this.leave(), "mod-cta");
   }
 }
 
@@ -790,6 +833,7 @@ module.exports = class JlptHanjaPlugin extends Plugin {
   onload() {
     this.session = null;
     this.goal = null; // 첫 화면에서 고른 새 한자 수 { day, count }
+    this.more = null; // 오늘 퀴즈를 마친 뒤 더 배우려고 고른 수 { day, count }
     this.views = new Set();
     guardEditorFocus(this, ".jlpt-hanja");
     this.registerMarkdownCodeBlockProcessor("jlpt-hanja", (_, el, ctx) => {

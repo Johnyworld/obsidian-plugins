@@ -292,6 +292,15 @@ button.rotein-badge.rotein-badge:hover {
   font-size: var(--font-ui-large);
   font-weight: var(--font-semibold);
 }
+.jlpt-hanja-mark {
+  margin-left: 0.25em;
+}
+.jlpt-hanja-mark svg {
+  width: 0.9em;
+  height: 0.9em;
+  stroke-width: 3px;
+  vertical-align: -0.08em;
+}
 .jlpt-hanja-answer ~ .jlpt-hanja-note,
 .jlpt-hanja-check,
 .jlpt-hanja-verdict {

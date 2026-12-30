@@ -594,12 +594,28 @@ class HanjaView extends MarkdownRenderChild {
     this.root.createDiv({ cls: "jlpt-hanja-char", text: h.char, attr: { lang: "ja" } });
   }
 
-  answer(h) {
+  // q: 채점한 문제. 있으면 맞힌 발음마다 ○, 뜻에는 ○ 나 × 를 붙임. 못 맞힌 발음에는 표시하지 않음
+  answer(h, q) {
     const box = this.root.createDiv({ cls: "jlpt-hanja-answer" });
-    box.createDiv({ cls: "jlpt-hanja-reading", text: h.main.join("、"), attr: { lang: "ja" } });
+    const readings = (cls, list) => {
+      const line = box.createDiv({ cls, attr: { lang: "ja" } });
+      list.forEach((r, i) => {
+        if (i) line.createSpan({ text: "、" });
+        const one = line.createSpan({ text: r });
+        if (q?.typed.includes(r)) this.mark(one, true, "맞힌 발음");
+      });
+    };
+    readings("jlpt-hanja-reading", h.main);
     const rest = h.readings.filter((r) => !h.main.includes(r));
-    if (rest.length) box.createDiv({ cls: "jlpt-hanja-rest", text: rest.join("、"), attr: { lang: "ja" } });
-    box.createDiv({ cls: "jlpt-hanja-meaning", text: meaningText(h) });
+    if (rest.length) readings("jlpt-hanja-rest", rest);
+    const meaning = box.createDiv({ cls: "jlpt-hanja-meaning", text: meaningText(h) });
+    const ok = q?.pick.id === h.id;
+    if (q) this.mark(meaning, ok, ok ? "뜻 맞음" : "뜻 틀림");
+  }
+
+  mark(parent, ok, label) {
+    const el = parent.createSpan({ cls: `jlpt-hanja-mark ${ok ? "is-right" : "is-wrong"}`, attr: { role: "img", "aria-label": label } });
+    setIcon(el, ok ? "circle" : "x");
   }
 
   drawLearn(s, focus) {
@@ -732,7 +748,7 @@ class HanjaView extends MarkdownRenderChild {
 
   drawFeedback(s, q, h, focus) {
     this.root.createDiv({ cls: `jlpt-hanja-verdict ${q.ok ? "is-right" : "is-wrong"}`, text: q.ok ? "맞았어요" : "틀렸어요", attr: { role: "status" } });
-    this.answer(h);
+    this.answer(h, q);
     if (!q.readingOk && q.reading) this.root.createDiv({ cls: "jlpt-hanja-note", text: `입력한 발음: ${q.reading}` });
     if (q.pick.id !== h.id) this.root.createDiv({ cls: "jlpt-hanja-note", text: `고른 뜻: ${meaningText(q.pick)}` });
     const { stage, due } = q.rec;

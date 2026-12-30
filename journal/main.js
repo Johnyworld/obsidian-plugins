@@ -1240,7 +1240,8 @@ function createFeed(plugin, cfg, scope, state) {
     show: (found) => {
       placed = true;
       board.select(found, true);
-      el.scrollIntoView({ block: "nearest" });
+      // 데이뷰는 안에서 스크롤하지 않고 길어지므로 항목까지
+      ((oneDay && inner.querySelector(".journal-item.is-selected")) || el).scrollIntoView({ block: "nearest" });
     },
     close: () => {
       document.removeEventListener("click", onClick, true);

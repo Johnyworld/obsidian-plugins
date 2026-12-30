@@ -332,6 +332,10 @@
   overflow-anchor: none; /* 보던 자리는 main.js 가 맞춤 */
   color: var(--text-normal);
 }
+/* 데이뷰: 높이 제한 없이 모두 */
+.journal.is-day .journal-feed {
+  max-height: none;
+}
 .journal-feed::-webkit-scrollbar {
   display: none;
 }

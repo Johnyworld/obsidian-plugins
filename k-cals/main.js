@@ -9,7 +9,6 @@ const CUSTOM_CATEGORY = "직접 추가";
 const RECENT_LIMIT = 8;
 const RESULT_LIMIT = 60;
 const STEP_SAVE_MS = 600; // 화살표를 마지막으로 누르고 저장하기까지
-const GHOST_MAX = 8; // 숫자 입력칸에 넣을 수 있는 글자 수
 const GOAL_SAVE_MS = 250; // 목표 칸을 벗어나고 저장하기까지. 바로 다시 그리면 그때 누르던 버튼의 클릭이 사라짐
 
 // ─────────────────────────────── 날짜·숫자 유틸
@@ -575,17 +574,20 @@ function dragToScroll(scroll) {
 }
 // ▲ shared/drag-scroll.js
 
+// ▼ shared/ghost-field.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// obsidian 의 setIcon 을 씀. 모양은 ghost-field.css
 // ─────────────────────────────── 숫자 입력칸
 // 글자처럼 보이다가 마우스를 올리거나 입력할 때만 배경이 생기는 칸. 폭은 글자 수에 맞춰 바뀜
-// 최소 폭은 한 글자, placeholder 가 있으면 placeholder 의 폭 (styles.css)
+// 최소 폭은 한 글자, placeholder 가 있으면 placeholder 의 폭 (ghost-field.css)
 // 폭 때문에 <input> 대신 contenteditable 을 쓰고, value·select() 를 붙여 <input> 처럼 다룸
 // Enter 는 칸을 벗어나고, Esc 는 onCancel 뒤에 벗어남
 //   clearable: 마우스를 올리거나 입력할 때 오른쪽에 x 를 보일지. 누르면 onClear
 //   cls: 칸과 x 를 감싼 상자에 붙일 클래스
+const GHOST_MAX = 8; // 숫자 입력칸에 넣을 수 있는 글자 수
 function ghostField(parent, { cls, label, value, placeholder, integer, clearable = false, onCancel, onClear }) {
-  const box = parent.createSpan({ cls: `k-cals-ghost-box${cls ? ` ${cls}` : ""}`, attr: { "data-placeholder": placeholder ?? "" } });
+  const box = parent.createSpan({ cls: `rotein-ghost-box${cls ? ` ${cls}` : ""}`, attr: { "data-placeholder": placeholder ?? "" } });
   const el = box.createSpan({
-    cls: "k-cals-ghost",
+    cls: "rotein-ghost",
     attr: {
       contenteditable: "plaintext-only",
       role: "textbox",
@@ -649,7 +651,7 @@ function ghostField(parent, { cls, label, value, placeholder, integer, clearable
   if (clearable) {
     box.addClass("is-clearable");
     // 키보드로는 칸을 비우면 되므로 탭 순서에서 뺌
-    const clear = box.createEl("button", { cls: "k-cals-ghost-clear clickable-icon", attr: { "aria-label": `${label} 지우기`, type: "button", tabindex: "-1" } });
+    const clear = box.createEl("button", { cls: "rotein-ghost-clear clickable-icon", attr: { "aria-label": `${label} 지우기`, type: "button", tabindex: "-1" } });
     setIcon(clear, "x");
     clear.addEventListener("pointerdown", (ev) => ev.preventDefault()); // 입력 중이던 포커스를 뺏지 않게
     clear.addEventListener("mousedown", (ev) => ev.preventDefault());
@@ -657,6 +659,7 @@ function ghostField(parent, { cls, label, value, placeholder, integer, clearable
   }
   return el;
 }
+// ▲ shared/ghost-field.js
 
 // ─────────────────────────────── 화면
 // `${path}:${lineStart}` → { year, weeks, day, scroll, edit, savedAt }. 저장 후 다시 그려져도 보던 화면 유지
@@ -694,7 +697,7 @@ function render(plugin, el, source, ctx) {
   root.addEventListener("click", (e) => e.stopPropagation());
   // 수량 입력 중의 키·붙여넣기가 노트 편집기로 넘어가지 않도록
   for (const t of ["keydown", "keypress", "keyup", "beforeinput", "input", "compositionstart", "compositionupdate", "compositionend", "copy", "cut", "paste"]) {
-    root.addEventListener(t, (e) => e.target.closest?.(".k-cals-ghost") && e.stopPropagation());
+    root.addEventListener(t, (e) => e.target.closest?.(".rotein-ghost") && e.stopPropagation());
   }
 
   // 블록에 저장. 성공하면 true
@@ -956,7 +959,7 @@ function render(plugin, el, source, ctx) {
   // 목록의 수량 칸. 입력하는 동안 kcal·단백질을 미리 보여주고, Enter 나 칸을 벗어나면 저장
   function amountInput(row, key, i, e, v, onPreview) {
     const wrap = row.createDiv({ cls: "k-cals-row-amount" });
-    const box = wrap.createDiv({ cls: "k-cals-stepper" });
+    const box = wrap.createDiv({ cls: "rotein-stepper" });
     const by = isWeight(v.unit) ? 10 : 1;
     // ‹ › : 화면은 바로 바꾸고, 연달아 누를 수 있게 저장은 잠시 뒤에 한 번만
     const arrow = (icon, label, d) => {

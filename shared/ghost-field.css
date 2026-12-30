@@ -1,0 +1,122 @@
+/* ───────── 숫자 입력칸 (ghost-field.js): 글자처럼 보이고, 폭은 글자 수에 맞춰 바뀜 */
+.rotein-ghost {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  min-width: calc(1ch + 8px); /* 한 글자 */
+  height: 26px;
+  padding: 0 4px;
+  border-radius: var(--radius-s);
+  line-height: 26px;
+  text-align: center;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
+  caret-color: var(--text-normal);
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rotein-ghost:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-faint);
+}
+.rotein-ghost:focus {
+  outline: none;
+  background: var(--background-modifier-hover);
+}
+.rotein-ghost.is-invalid {
+  color: var(--text-error);
+}
+
+/* 지우기 x (clearable): 숫자가 움직이지 않게 칸 오른쪽에 겹쳐 띄우고, 칸과 한 덩어리로 보이게 */
+.rotein-ghost-box {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+/* 보이지 않는 placeholder 를 아래에 깔아, 값이 짧아도 칸이 placeholder 보다 좁아지지 않게 */
+.rotein-ghost-box::after {
+  content: attr(data-placeholder);
+  height: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  /* 뒤의 글자가 비치지 않게 블록 배경 위에 칸과 같은 색을 겹침 */
+  background: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover)), var(--background-primary);
+  box-shadow: none;
+  color: var(--text-faint);
+}
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon svg {
+  width: 12px;
+  height: 12px;
+}
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon:hover {
+  color: var(--text-normal);
+}
+.rotein-ghost-box.is-clearable:hover .rotein-ghost-clear.clickable-icon,
+.rotein-ghost-box.is-clearable:focus-within .rotein-ghost-clear.clickable-icon {
+  display: flex;
+}
+.rotein-ghost-box.is-clearable:hover .rotein-ghost,
+.rotein-ghost-box.is-clearable:focus-within .rotein-ghost {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  background: var(--background-modifier-hover);
+}
+@media (hover: hover) {
+  .rotein-ghost:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+
+/* ───────── ‹ 15 › : 숫자 입력칸 양옆에 화살표 버튼 */
+.rotein-stepper {
+  display: flex;
+  align-items: center;
+  height: 28px;
+}
+.rotein-stepper > button.clickable-icon {
+  flex: none;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  color: var(--text-muted);
+}
+.rotein-stepper > button.clickable-icon:disabled {
+  opacity: 0.3;
+}
+
+/* ───────── Obsidian 모바일 앱: 터치하기 좋은 크기 */
+.is-mobile .rotein-stepper {
+  height: 34px;
+}
+.is-mobile .rotein-stepper > button.clickable-icon {
+  width: 40px;
+  height: 100%;
+}
+.is-mobile .rotein-ghost-box {
+  font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
+}
+.is-mobile .rotein-ghost {
+  height: 36px;
+  line-height: 36px;
+}

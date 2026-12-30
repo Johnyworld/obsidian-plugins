@@ -321,6 +321,7 @@ Obsidian loads a single `main.js` per plugin, so code used by several plugins is
 | `note-block.js` | Finds a code block in a note and replaces its contents |
 | `fields.js` | Reads and writes the comma-separated fields of a line |
 | `taps.js` | Keeps rapid taps on iOS from focusing the note editor |
+| `ghost-field.js`, `ghost-field.css` | Number field that looks like plain text, and the look of `‹ 15 ›` with arrow buttons |
 | `drag-scroll.js` | Scrolls sideways by dragging with the mouse |
 | `confirm-modal.js` | Confirmation dialog |
 | `csv.js` | Reads CSV text into rows, and quotes a field |

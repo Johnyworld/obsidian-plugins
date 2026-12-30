@@ -95,8 +95,9 @@
   visibility: hidden;
 }
 
-/* ───────── 숫자 입력칸 (main.js 의 ghostField): 글자처럼 보이고, 폭은 글자 수에 맞춰 바뀜 */
-.k-cals-ghost {
+/* ▼ shared/ghost-field.css (여기 말고 원본을 고친 뒤 ./sync.sh) */
+/* ───────── 숫자 입력칸 (ghost-field.js): 글자처럼 보이고, 폭은 글자 수에 맞춰 바뀜 */
+.rotein-ghost {
   display: inline-block;
   flex: none;
   box-sizing: border-box;
@@ -114,26 +115,26 @@
   user-select: text;
   -webkit-user-select: text;
 }
-.k-cals-ghost:empty::before {
+.rotein-ghost:empty::before {
   content: attr(data-placeholder);
   color: var(--text-faint);
 }
-.k-cals-ghost:focus {
+.rotein-ghost:focus {
   outline: none;
   background: var(--background-modifier-hover);
 }
-.k-cals-ghost.is-invalid {
+.rotein-ghost.is-invalid {
   color: var(--text-error);
 }
 
 /* 지우기 x (clearable): 숫자가 움직이지 않게 칸 오른쪽에 겹쳐 띄우고, 칸과 한 덩어리로 보이게 */
-.k-cals-ghost-box {
+.rotein-ghost-box {
   position: relative;
   display: inline-grid;
   flex: none;
 }
 /* 보이지 않는 placeholder 를 아래에 깔아, 값이 짧아도 칸이 placeholder 보다 좁아지지 않게 */
-.k-cals-ghost-box::after {
+.rotein-ghost-box::after {
   content: attr(data-placeholder);
   height: 0;
   padding: 0 4px;
@@ -141,7 +142,7 @@
   visibility: hidden;
   white-space: pre;
 }
-.k-cals .k-cals-ghost-box .k-cals-ghost-clear {
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon {
   position: absolute;
   top: 0;
   left: 100%;
@@ -161,26 +162,66 @@
   box-shadow: none;
   color: var(--text-faint);
 }
-/* 뒤의 'kcal' 글자가 반만 보이지 않게 모두 가림 */
-.k-cals .k-cals-ghost-box.is-kcal .k-cals-ghost-clear {
-  width: 28px;
-}
-.k-cals .k-cals-ghost-box .k-cals-ghost-clear svg {
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon svg {
   width: 12px;
   height: 12px;
 }
-.k-cals .k-cals-ghost-box .k-cals-ghost-clear:hover {
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon:hover {
   color: var(--text-normal);
 }
-.k-cals .k-cals-ghost-box.is-clearable:hover .k-cals-ghost-clear,
-.k-cals .k-cals-ghost-box.is-clearable:focus-within .k-cals-ghost-clear {
+.rotein-ghost-box.is-clearable:hover .rotein-ghost-clear.clickable-icon,
+.rotein-ghost-box.is-clearable:focus-within .rotein-ghost-clear.clickable-icon {
   display: flex;
 }
-.k-cals-ghost-box.is-clearable:hover .k-cals-ghost,
-.k-cals-ghost-box.is-clearable:focus-within .k-cals-ghost {
+.rotein-ghost-box.is-clearable:hover .rotein-ghost,
+.rotein-ghost-box.is-clearable:focus-within .rotein-ghost {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
   background: var(--background-modifier-hover);
+}
+@media (hover: hover) {
+  .rotein-ghost:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+
+/* ───────── ‹ 15 › : 숫자 입력칸 양옆에 화살표 버튼 */
+.rotein-stepper {
+  display: flex;
+  align-items: center;
+  height: 28px;
+}
+.rotein-stepper > button.clickable-icon {
+  flex: none;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  color: var(--text-muted);
+}
+.rotein-stepper > button.clickable-icon:disabled {
+  opacity: 0.3;
+}
+
+/* ───────── Obsidian 모바일 앱: 터치하기 좋은 크기 */
+.is-mobile .rotein-stepper {
+  height: 34px;
+}
+.is-mobile .rotein-stepper > button.clickable-icon {
+  width: 40px;
+  height: 100%;
+}
+.is-mobile .rotein-ghost-box {
+  font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
+}
+.is-mobile .rotein-ghost {
+  height: 36px;
+  line-height: 36px;
+}
+/* ▲ shared/ghost-field.css */
+/* 뒤의 'kcal' 글자가 반만 보이지 않게 모두 가림 */
+.k-cals .rotein-ghost-box.is-kcal .rotein-ghost-clear {
+  width: 28px;
 }
 
 /* ───────── 컬럼뷰: 한 열 = 한 주, 한 줄 = 요일 */
@@ -444,22 +485,6 @@ div.k-cals-row-amount {
   gap: 4px;
 }
 /* ‹ [ 숫자 ] › (goal-meter 의 스테퍼와 같은 동작, 테두리 없음) */
-.k-cals-stepper {
-  display: flex;
-  align-items: center;
-  height: 28px;
-}
-.k-cals .k-cals-stepper .k-cals-btn {
-  flex: none;
-  width: 24px;
-  height: 100%;
-  padding: 0;
-  border-radius: 0;
-  color: var(--text-muted);
-}
-.k-cals .k-cals-stepper .k-cals-btn:disabled {
-  opacity: 0.3;
-}
 .k-cals-unit {
   min-width: 2.6em;
 }
@@ -492,7 +517,7 @@ div.k-cals-row-amount {
   column-gap: 4px;
   text-align: left;
 }
-.k-cals-stepper {
+.k-cals-row .rotein-stepper {
   justify-self: end;
 }
 .k-cals-row > .k-cals-row-kcal {
@@ -622,9 +647,6 @@ div.k-cals-row-amount {
   .k-cals .k-cals-cell.is-within:hover {
     background: color-mix(in srgb, var(--color-green) 36%, transparent);
   }
-  .k-cals-ghost:hover {
-    background: var(--background-modifier-hover);
-  }
   .k-cals-modal .k-cals-item:hover {
     background: var(--background-modifier-hover);
   }
@@ -691,21 +713,7 @@ div.k-cals-row-amount {
   min-height: 44px;
   font-size: 16px;
 }
-.is-mobile .k-cals .k-cals-stepper {
-  height: 34px;
-}
-.is-mobile .k-cals .k-cals-stepper .k-cals-btn {
-  width: 40px;
-  height: 100%;
-}
-.is-mobile .k-cals-ghost-box {
-  font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
-}
-.is-mobile .k-cals-ghost {
-  height: 36px;
-  line-height: 36px;
-}
-.is-mobile .k-cals .k-cals-row .k-cals-ghost {
+.is-mobile .k-cals .k-cals-row .rotein-ghost {
   height: 34px;
   line-height: 34px;
 }
@@ -745,11 +753,11 @@ div.k-cals-row-amount {
   .k-cals-row-kcal {
     min-width: 70px;
   }
-  .k-cals-row .k-cals-ghost {
+  .k-cals-row .rotein-ghost {
     min-width: calc(1ch + 4px);
     padding: 0 2px;
   }
-  .k-cals-row .k-cals-ghost-box::after {
+  .k-cals-row .rotein-ghost-box::after {
     padding: 0 2px;
   }
   .k-cals .k-cals-row .k-cals-grip,
@@ -757,7 +765,7 @@ div.k-cals-row-amount {
     width: 20px;
     margin-right: 0;
   }
-  .is-mobile .k-cals .k-cals-row .k-cals-stepper .k-cals-btn {
+  .is-mobile .k-cals .k-cals-row .rotein-stepper .k-cals-btn {
     width: 28px;
   }
   .is-mobile .k-cals .k-cals-row .k-cals-del {

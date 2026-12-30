@@ -315,7 +315,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.rdash-pop .rdash-pop-item {
+.rdash-pop-list .rdash-pop-item {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -327,14 +327,14 @@
   -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) {
-  .rdash-pop .rdash-pop-item:hover {
+  .rdash-pop-list .rdash-pop-item:hover {
     background: var(--background-modifier-hover);
   }
 }
-.rdash-pop .rdash-pop-item:active {
+.rdash-pop-list .rdash-pop-item:active {
   background: var(--background-modifier-hover);
 }
-.rdash-pop .rdash-pop-item:focus-visible {
+.rdash-pop-list .rdash-pop-item:focus-visible {
   outline: 2px solid var(--background-modifier-border-focus);
   outline-offset: -2px;
 }
@@ -350,6 +350,33 @@
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* 분류 하나만 볼 때 막대 대신 나오는 목록 */
+.rdash-list {
+  max-height: 300px;
+  margin-top: 12px;
+  overscroll-behavior: auto;
+  font-size: var(--font-ui-small);
+  line-height: 1.45;
+}
+.rdash-list-month {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 8px 4px;
+  background: var(--background-primary);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+}
+/* 줄 전체가 링크라, 일반 링크의 hover 밑줄 대신 배경만 */
+.rdash-list .rdash-pop-item.rdash-link:hover {
+  color: var(--text-normal);
+  text-decoration: none;
+}
+.is-mobile .rdash-list .rdash-pop-item {
+  padding: 10px 8px;
 }
 
 /* 폰: 아래에서 올라오는 시트 */

@@ -193,9 +193,14 @@ class DashboardBlock extends MarkdownRenderChild {
   draw() {
     this.popover?.close();
     const focused = this.root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const old = this.root.querySelector(".rdash-list");
+    const scrolled = old && { key: old.dataset.list, top: old.scrollTop };
     this.root.empty();
     this.drawNow();
     this.drawPeriod();
+    // 같은 목록을 다시 그렸으면 보던 자리로
+    const list = this.root.querySelector(".rdash-list");
+    if (list && scrolled?.key === list.dataset.list) list.scrollTop = scrolled.top;
     for (const line of this.cfg.errors) this.root.createDiv({ cls: "rdash-error", text: `알 수 없는 설정: ${line}` });
     if (focused) this.root.querySelector(`[data-key="${focused}"]`)?.focus();
   }
@@ -211,11 +216,6 @@ class DashboardBlock extends MarkdownRenderChild {
     };
     a.addEventListener("click", open);
     a.addEventListener("auxclick", open);
-    a.addEventListener("mouseover", (event) =>
-      this.app.workspace.trigger("hover-link", {
-        event, source: "preview", hoverParent: this, targetEl: a, linktext: path, sourcePath: this.sourcePath,
-      })
-    );
     return a;
   }
 
@@ -324,8 +324,34 @@ class DashboardBlock extends MarkdownRenderChild {
     const shown = within(all, range).filter((r) => !this.only || r.cat.key === this.only);
     if (!shown.length) {
       this.root.createDiv({ cls: "rdash-empty", text: "이 기간에 완료한 기록이 없습니다." });
+    } else if (this.only) {
+      this.drawList(shown);
     } else {
       this.drawChart(shown, range);
+    }
+  }
+
+  // 완료한 것 한 줄 (달 목록과 분류 목록이 같이 씀)
+  drawItem(parent, { cat, item, date }) {
+    const row = this.link(parent, item.path, "", "rdash-pop-item");
+    row.createSpan({ cls: "rdash-day", text: `${+date.slice(8)}일` });
+    row.createSpan({ cls: `rdash-dot is-${cat.key}` });
+    const body = row.createSpan({ cls: "rdash-pop-body" });
+    body.createSpan({ cls: "rdash-pop-name", text: item.title });
+    if (item.meta) body.createSpan({ cls: "rdash-meta", text: item.meta });
+    return row;
+  }
+
+  // 분류 하나만 볼 때: 막대 대신 최근 것부터 달별 목록
+  drawList(records) {
+    const list = this.root.createDiv({ cls: "rdash-list rdash-pop-list", attr: { "data-list": `${this.period}-${this.only}` } });
+    const sorted = [...records].sort((a, b) => b.date.localeCompare(a.date) || a.item.title.localeCompare(b.item.title, "ko"));
+    let month = null;
+    for (const r of sorted) {
+      const m = r.date.slice(0, 7);
+      if (m !== month) list.createDiv({ cls: "rdash-list-month", text: `${m.slice(0, 4)}년 ${+m.slice(5)}월` });
+      month = m;
+      this.drawItem(list, r);
     }
   }
 
@@ -399,15 +425,7 @@ class DashboardBlock extends MarkdownRenderChild {
 
     const list = el.createDiv({ cls: "rdash-pop-list" });
     const sorted = [...records].sort((a, b) => a.date.localeCompare(b.date) || a.item.title.localeCompare(b.item.title, "ko"));
-    for (const { cat, item, date } of sorted) {
-      const row = this.link(list, item.path, "", "rdash-pop-item");
-      row.addEventListener("click", () => close());
-      row.createSpan({ cls: "rdash-day", text: `${+date.slice(8)}일` });
-      row.createSpan({ cls: `rdash-dot is-${cat.key}` });
-      const body = row.createSpan({ cls: "rdash-pop-body" });
-      body.createSpan({ cls: "rdash-pop-name", text: item.title });
-      if (item.meta) body.createSpan({ cls: "rdash-meta", text: item.meta });
-    }
+    for (const r of sorted) this.drawItem(list, r).addEventListener("click", () => close());
 
     if (!sheet) {
       // 막대 아래, 자리가 없으면 위로. 좌우는 화면 안으로

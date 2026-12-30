@@ -201,7 +201,7 @@ It reads the notes' properties in those folders, not the `.base` files, and neve
 
 - **진행중:** notes with `Status: In Progress`, whatever period is picked. `Ongoing` ones (games without an end) are listed separately. Bible notes have no `Status`, so the last book read is shown instead.
 - **멈춤** (the tab next to 진행중): notes with `Status: Pending` (books and shows you stopped partway, games you gave up on), also whatever period is picked.
-- **Period:** counts notes with `Status: Done` by `Completed`, next to the count for the previous period. Bible books count once per date in `Read Date`, with the number of chapters. The chart below shows finished items per month: click a month to list them in a popover (a bottom sheet on phones). Click a count to see only that category.
+- **Period:** counts notes with `Status: Done` by `Completed`, next to the count for the previous period. Bible books count once per date in `Read Date`, with the number of chapters. The chart below shows finished items per month: click a month to list them in a popover (a bottom sheet on phones). Click a count to see only that category, as a list by month (newest first) instead of the chart; click it again to go back to the chart.
 - There is no start date, so what was in progress in a past year can't be shown.
 - Notes that are `Done` without a `Completed` date can't be placed in a period, so they are not counted.
 

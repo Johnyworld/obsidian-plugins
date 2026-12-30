@@ -2,7 +2,6 @@
   container-type: inline-size;
   box-sizing: border-box;
   width: 100%;
-  max-width: 420px;
   padding: 10px 12px 12px;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);

@@ -940,7 +940,7 @@ function render(plugin, el, source, ctx) {
   }
   const isActive = (k, h) => !!pop && pop.key === k && pop.habit === (h ?? null) && pop.owner === root;
 
-  // 메모가 있는 날: 칸 오른쪽 위 모서리에 작은 표시
+  // 히트맵·습관별 보기에서 메모가 있는 날: 칸 오른쪽 위 모서리에 작은 표시 (달력은 습관 이름 옆 아이콘)
   const markMemo = (cell, k, habits) => cell.toggleClass("has-memo", habits.some((h) => h.memos.has(k)));
 
   // ── 달력
@@ -964,17 +964,14 @@ function render(plugin, el, source, ctx) {
       if (k > tKey) cell.addClass("is-future");
       cell.createDiv({ cls: "habit-cal-num", text: String(d) });
 
-      if (single) {
-        if (single.dates.has(k)) cell.addClass("is-done");
-        markMemo(cell, k, [single]);
-      } else {
-        markMemo(cell, k, visible);
-        const dots = cell.createDiv({ cls: "habit-cal-dots" });
-        for (const h of visible) {
-          if (!h.dates.has(k)) continue;
-          const dot = dots.createSpan({ cls: "habit-cal-dot", attr: { "aria-label": h.name } });
-          dot.style.background = h.dot;
-        }
+      if (single?.dates.has(k)) cell.addClass("is-done");
+      // 한 습관에 한 줄: 색 점 + 이름 + 메모가 있으면 아이콘
+      for (const h of single ? [single] : visible) {
+        if (!h.dates.has(k)) continue;
+        const line = cell.createDiv({ cls: "habit-cal-line" });
+        line.createSpan({ cls: "habit-cal-dot" }).style.background = h.dot;
+        line.createSpan({ cls: "habit-cal-line-name", text: h.name });
+        if (h.memos.has(k)) setIcon(line.createSpan({ cls: "habit-cal-line-memo", attr: { role: "img", "aria-label": "메모 있음" } }), "file-text");
       }
 
       if (!editable) continue;

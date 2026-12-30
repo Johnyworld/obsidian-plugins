@@ -5,7 +5,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | Plugin | What it does |
 | --- | --- |
 | [goal-meter](goal-meter) | Progress bars (`<meter>`) with a marker at today's position in the current week, month, quarter or year. Page settings go in a ` ```goal-meter ` block. |
-| [habit-calendar](habit-calendar) | Shows habits as colored dots on a calendar from a ` ```habit ` (or ` ```habbit `) block. You can check off, add and edit habits right on the calendar. Switch to a heatmap of recent weeks or a whole year, or to a habit-by-date grid sorted by how often you did each habit, with the header buttons. |
+| [habit-calendar](habit-calendar) | Shows each day's habits by name on a calendar from a ` ```habit ` (or ` ```habbit `) block. You can check off, add and edit habits right on the calendar. Switch to a heatmap of recent weeks or a whole year, or to a habit-by-date grid sorted by how often you did each habit, with the header buttons. |
 | [inline-icon](inline-icon) | Renders text like `::check::` or `::rocket#3b82f6::` as an inline SVG icon, with autocomplete. |
 | [folder-mount](folder-mount) | Mounts folders outside the vault as symlinks under `Mounts/`, so you can browse and edit them in Obsidian without making them vaults. Desktop only. |
 | [csv-editor](csv-editor) | Opens `.csv` and `.tsv` files as an editable table that looks like a Bases table view. |
@@ -57,7 +57,7 @@ view: heatmap
 
 Click a day's cell in any view to open a popover: checkboxes on top, memos below. With `전체` it lists every habit and shows a memo field for each checked one. With one habit picked, or in the habit-by-date view, it shows just that habit; typing a memo also checks the day. Changes are saved when the popover closes.
 
-A memo is kept in parentheses after its day: `2026-12: 29(first line\nsecond line)`. Line breaks are written as `\n`. Spaces around each line and blank lines are removed on save, and repeated spaces become one. Unpaired parentheses are written as `\(` and `\)`, and a backslash as `\\`. Unchecking a day deletes its memo. Days with a memo have a small mark in the cell's top right corner.
+A memo is kept in parentheses after its day: `2026-12: 29(first line\nsecond line)`. Line breaks are written as `\n`. Spaces around each line and blank lines are removed on save, and repeated spaces become one. Unpaired parentheses are written as `\(` and `\)`, and a backslash as `\\`. Unchecking a day deletes its memo. In the calendar, a small icon next to the habit's name shows that it has a memo that day. In the other views, the cell has a small mark in its top right corner.
 
 ### Frequent memos
 

@@ -10,7 +10,6 @@
   --jlpt-stage-8: #eceef1; /* 외움 */
   box-sizing: border-box;
   width: 100%;
-  max-width: 560px;
   padding: 12px 14px 14px;
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-m);

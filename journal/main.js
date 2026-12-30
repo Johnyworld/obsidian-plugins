@@ -6,6 +6,7 @@ const DOW_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
 const VIEW_ALIAS = { calendar: "calendar", heatmap: "heatmap", list: "list", day: "day", 달력: "calendar", 히트맵: "heatmap", 리스트: "list", 목록: "list", 데이: "day", 하루: "day" };
 const DEFAULT_FOLDER = "area/diary";
 const MEMORIAL = "memorial"; // 기념일 문서 이름 (일기와 같은 폴더)
+const MEMORIAL_COLOR = "var(--journal-memorial)";
 const MAX_DOTS = 8; // 달력 한 칸에 보이는 점 수. 넘으면 +n
 // 히트맵 진하기(%) 5단계: 보고 있는 기간에서 가장 많은 날 대비 비율로 정함
 const BLUE_LEVELS = [40, 55, 70, 85, 100];
@@ -1023,7 +1024,7 @@ function openSearch(opts) {
         const text = body.createSpan({ cls: "journal-finder-text" });
         renderFound(text, it.text.replace(/^#{1,6}\s+/, ""), query);
         for (const t of it.tags) {
-          renderFound(text.createSpan({ cls: "journal-tag" }), `#${t}`, query);
+          renderFound(badge(text, { cls: "journal-tag" }), `#${t}`, query);
         }
         body.createSpan({ cls: "journal-finder-date", text: labelOf(key, !key.startsWith(thisYear)) });
       }
@@ -1063,6 +1064,17 @@ function heatRange(year, weekStart, weeks, today = new Date()) {
   const start = today.getDate() - ((today.getDay() - weekStart + 7) % 7); // 이번 주 첫날
   return { from: new Date(y, m, start - (weeks - 1) * 7), to: new Date(y, m, start + 6), label: "최근" };
 }
+
+// ▼ shared/badge.js (여기 말고 원본을 고친 뒤 ./sync.sh)
+// 어두운 바탕의 작은 배지. 모양은 badge.css
+//   dot: 앞에 찍을 점의 색 ("#e5484d", "var(--…)"). 없으면 점을 찍지 않음
+//   tag: 누를 수 있는 배지면 "button"
+function badge(parent, { text, dot, tag = "span", cls = "", attr } = {}) {
+  const el = parent.createEl(tag, { cls: `rotein-badge${dot ? " has-dot" : ""}${cls ? ` ${cls}` : ""}`, text, attr });
+  if (dot) el.style.setProperty("--rotein-badge-dot", dot);
+  return el;
+}
+// ▲ shared/badge.js
 
 // ▼ shared/drag-scroll.js (여기 말고 원본을 고친 뒤 ./sync.sh)
 // 마우스로 끌어서 가로 스크롤 (5px 넘게 움직여야 끌기로 봄 → 그보다 짧으면 평소 클릭)
@@ -1771,11 +1783,11 @@ function createBoard(plugin, folder, body, opts) {
       const path = store.path(folder, MEMORIAL);
       if (rankOf(key) === 0) {
         for (const name of memorials.get(key.slice(5)) ?? [])
-          renderInline(app, badges.createSpan({ cls: "journal-memorial" }).createSpan(), name, path);
+          renderInline(app, badge(badges, { dot: MEMORIAL_COLOR }).createSpan(), name, path);
       } else if (rankOf(key) === 1) {
         const text = memorialSummary(memorials, key.slice(5));
         if (text)
-          badges.createEl("button", { cls: "journal-memorial", text, attr: { type: "button" } }).addEventListener("click", (e) => {
+          badge(badges, { tag: "button", text, dot: MEMORIAL_COLOR, attr: { type: "button" } }).addEventListener("click", (e) => {
             closePopover();
             app.workspace.openLinkText(path, "", e.metaKey || e.ctrlKey);
           });
@@ -2026,7 +2038,7 @@ function createBoard(plugin, folder, body, opts) {
     if (heading) text.addClass("is-heading");
     renderInline(app, text, heading ? heading[1] : it.text, store.path(folder, key));
     for (const t of it.tags) {
-      text.createSpan({ cls: "journal-tag", text: `#${t}` });
+      badge(text, { cls: "journal-tag", text: `#${t}` });
     }
     if (subs.length) setIcon(text.createSpan({ cls: "journal-subs", attr: { role: "img", "aria-label": `하위 메모 ${subs.length}개` } }), "list-tree");
     const actions = actionsFor(key, it);

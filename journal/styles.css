@@ -427,42 +427,6 @@
   top: 0;
   margin-left: 0;
 }
-/* 모양은 .journal-tag 와 같게, 앞에 빨간 점 */
-:is(.journal-pop, .journal-feed) .journal-memorial {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 15px;
-  min-height: 0;
-  padding: 0 6px;
-  border: none;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.28);
-  box-shadow: none;
-  font-size: 10px;
-  font-weight: var(--font-normal);
-  line-height: 15px;
-  white-space: nowrap;
-  color: var(--text-muted);
-}
-.theme-light :is(.journal-pop, .journal-feed) .journal-memorial {
-  background: rgba(0, 0, 0, 0.14);
-}
-:is(.journal-pop, .journal-feed) .journal-memorial::before {
-  content: "";
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--journal-memorial);
-}
-:is(.journal-pop, .journal-feed) button.journal-memorial {
-  cursor: pointer;
-}
-:is(.journal-pop, .journal-feed) button.journal-memorial:hover {
-  color: var(--text-normal);
-}
 .journal-sec-head .journal-btn svg {
   width: 14px;
   height: 14px;
@@ -606,20 +570,13 @@
 .journal-text.is-heading {
   font-weight: var(--font-semibold);
 }
-.journal-tag {
+/* 태그: 글 사이에 놓이는 배지 */
+.journal-tag.rotein-badge.rotein-badge {
   display: inline-block; /* 취소선이 태그까지 이어지지 않게 */
+  height: auto;
   margin-left: 4px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.28);
-  font-size: 10px;
-  font-weight: var(--font-normal);
-  line-height: 15px;
+  white-space: inherit;
   vertical-align: 1px;
-  color: var(--text-muted);
-}
-.theme-light .journal-tag {
-  background: rgba(0, 0, 0, 0.14);
 }
 .journal-item:is(.is-done, .is-cancelled, .is-later, .is-up) .journal-tag {
   color: var(--text-faint);
@@ -790,6 +747,45 @@
   font-size: inherit;
   line-height: 20px;
 }
+
+/* ▼ shared/badge.css (여기 말고 원본을 고친 뒤 ./sync.sh) */
+/* ───────── 배지 (badge.js). 클래스를 겹쳐 써서 Obsidian 의 버튼 모양보다 앞서게 함 */
+.rotein-badge.rotein-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 15px;
+  min-height: 0;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: none;
+  font-size: 10px;
+  font-weight: var(--font-normal);
+  line-height: 15px;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.theme-light .rotein-badge.rotein-badge {
+  background: rgba(0, 0, 0, 0.14);
+}
+.rotein-badge.has-dot::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--rotein-badge-dot);
+}
+button.rotein-badge.rotein-badge {
+  cursor: pointer;
+}
+button.rotein-badge.rotein-badge:hover {
+  color: var(--text-normal);
+}
+/* ▲ shared/badge.css */
 
 /* ▼ shared/month-picker.css (여기 말고 원본을 고친 뒤 ./sync.sh) */
 /* ───────── 월 선택기 */

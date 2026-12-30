@@ -772,6 +772,7 @@ class HanjaView extends MarkdownRenderChild {
       const list = this.root.createDiv({ cls: "jlpt-hanja-wrong" });
       for (const h of s.wrong) {
         const row = list.createDiv();
+        this.mark(row, false, "틀림");
         row.createSpan({ cls: "jlpt-hanja-wrong-char", text: h.char, attr: { lang: "ja" } });
         row.createSpan({ text: h.main.join("、"), attr: { lang: "ja" } });
         row.createSpan({ cls: "jlpt-hanja-muted", text: meaningText(h) });

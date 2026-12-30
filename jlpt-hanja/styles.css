@@ -382,6 +382,10 @@ button.rotein-badge.rotein-badge:hover {
   padding: 6px 0;
   border-bottom: 1px solid var(--background-modifier-border);
 }
+.jlpt-hanja-wrong .jlpt-hanja-mark {
+  margin-left: 0;
+  font-size: var(--font-ui-large);
+}
 .jlpt-hanja-wrong-char {
   font-size: 24px;
 }

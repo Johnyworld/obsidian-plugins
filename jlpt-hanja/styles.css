@@ -309,6 +309,12 @@ button.rotein-badge.rotein-badge:hover {
 }
 
 /* ───────── 문제 */
+.jlpt-hanja-found {
+  min-height: 1.5em;
+  margin-bottom: 6px;
+  text-align: center;
+  color: var(--text-muted);
+}
 .jlpt-hanja-input {
   display: flex;
   gap: 8px;

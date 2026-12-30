@@ -147,6 +147,8 @@ function countStages(han, progress) {
 function toHiragana(text) {
   return text.normalize("NFKC").replace(/\s+/g, "").replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 96));
 }
+// 맞혀야 하는 발음 수: 대표 발음이 여럿이면 서로 다른 2개
+const readingsNeeded = (h) => Math.min(2, h.main.length);
 const isHiragana = (text) => /^[ぁ-ゖー]+$/.test(text);
 
 function shuffle(list) {
@@ -385,7 +387,7 @@ const stageName = (stage) => (stage === 0 ? "새 한자" : stage === DONE_STAGE 
 // 진행 중인 퀴즈는 plugin.session 에 둠. 스크롤하거나 노트를 옮겨 블록이 다시 그려져도 이어짐
 //   { day, goal, han, learn, learnAt, quiz, at, q, right, wrongCount, wrong }
 //   right, wrongCount: 오늘 맞히고 틀린 개수. wrong: 앱을 켠 뒤 틀린 한자
-//   q: 지금 문제 { reading: 입력한 발음, readingOk, options, pick, ok, rec }
+//   q: 지금 문제 { reading: 입력 중이거나 틀린 발음, typed: 맞힌 발음들, readingOk, options, pick, ok, rec }
 class HanjaView extends MarkdownRenderChild {
   constructor(el, plugin) {
     super(el);
@@ -606,7 +608,7 @@ class HanjaView extends MarkdownRenderChild {
   // ───────── 문제
   drawQuiz(s, focus) {
     const h = s.quiz[s.at];
-    const q = (s.q ??= { reading: "", readingOk: null, options: pickOptions(h, s.han), pick: null, ok: null, rec: null });
+    const q = (s.q ??= { reading: "", typed: [], readingOk: null, options: pickOptions(h, s.han), pick: null, ok: null, rec: null });
     this.progressHead(stageName(h.stage), `${s.at + 1} / ${s.quiz.length}`, s.at + (q.rec ? 1 : 0), s.quiz.length);
     this.card(h);
     if (q.readingOk == null) this.drawReading(s, q, h, focus);
@@ -615,6 +617,16 @@ class HanjaView extends MarkdownRenderChild {
   }
 
   drawReading(s, q, h, focus) {
+    const need = readingsNeeded(h);
+    const found = need > 1 && this.root.createDiv({ cls: "jlpt-hanja-found" });
+    const drawFound = () => {
+      if (!found) return;
+      found.empty();
+      if (!q.typed.length) return found.setText(`발음 ${need}개를 맞혀주세요`);
+      found.createSpan({ cls: "is-right", text: q.typed.join("、"), attr: { lang: "ja" } });
+      found.createSpan({ text: ` ${need - q.typed.length}개 더 맞혀주세요` });
+    };
+    drawFound();
     const row = this.root.createDiv({ cls: "jlpt-hanja-input" });
     const input = row.createEl("input", {
       attr: { type: "text", lang: "ja", placeholder: "발음을 히라가나로", "aria-label": `${h.char} 발음`, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "done" },
@@ -627,8 +639,21 @@ class HanjaView extends MarkdownRenderChild {
         err.setText(text ? "히라가나로 입력해주세요." : "발음을 입력해주세요.");
         return input.focus();
       }
-      q.reading = text;
-      q.readingOk = h.readings.includes(text);
+      if (q.typed.includes(text)) {
+        err.setText("이미 맞힌 발음이에요. 다른 발음을 입력해주세요.");
+        return input.select();
+      }
+      const ok = h.readings.includes(text);
+      if (ok) q.typed.push(text);
+      if (ok && q.typed.length < need) {
+        // 모바일에서 키보드가 내려가지 않게, 이 블록은 입력칸을 그대로 두고 비우기만 함
+        q.reading = input.value = "";
+        drawFound();
+        for (const v of this.plugin.views) if (v !== this) v.draw();
+        return input.focus();
+      }
+      q.reading = ok ? "" : text;
+      q.readingOk = ok;
       this.update();
     };
     input.addEventListener("input", () => {
@@ -655,7 +680,8 @@ class HanjaView extends MarkdownRenderChild {
   readingLine(q, h) {
     const line = this.root.createDiv({ cls: `jlpt-hanja-check ${q.readingOk ? "is-right" : "is-wrong"}` });
     line.createSpan({ text: q.readingOk ? "발음 맞음 " : "발음 틀림 " });
-    if (q.reading) line.createSpan({ cls: "jlpt-hanja-typed", text: q.reading, attr: { lang: "ja" } });
+    const typed = q.readingOk ? q.typed.join("、") : q.reading;
+    if (typed) line.createSpan({ cls: "jlpt-hanja-typed", text: typed, attr: { lang: "ja" } });
     if (!q.readingOk) line.createSpan({ text: `${q.reading ? " → " : ""}${h.main.join("、")}`, attr: { lang: "ja" } });
   }
 
@@ -754,7 +780,7 @@ module.exports = class JlptHanjaPlugin extends Plugin {
 };
 
 // 테스트용
-Object.assign(module.exports, { todayKst, plusDays, parseHan, parseProgress, parseSessions, putRow, answered, planDay, countStages, toHiragana, isHiragana, pickOptions, meaningKeys, saveAnswer, load });
+Object.assign(module.exports, { todayKst, plusDays, parseHan, parseProgress, parseSessions, putRow, answered, planDay, countStages, toHiragana, isHiragana, readingsNeeded, pickOptions, meaningKeys, saveAnswer, load });
 
 // ─────────────────────────────── 기본 한자 목록 (JLPT N5 80자, N4 167자, N3 370자, N2 368자, N1 1235자)
 // CSV 가 없을 때 이 내용으로 만듭니다. 이후에는 볼트의 CSV 만 읽습니다.

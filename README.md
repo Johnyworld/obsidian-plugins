@@ -317,7 +317,7 @@ Add an empty ` ```jlpt-hanja ` block to any note. The first screen shows the sha
 - **One quiz a day,** by Korean time. The start button is off once today's quiz is finished. A quiz you left halfway can be continued the same day.
 - **New kanji a day:** set it with `‹ 10 ›` before you start, with the arrows or by typing. It starts at ten each day; `0` is a day of reviews only. All due reviews are always included on top of it.
 - **Order:** today's new kanji are shown one by one first, then quizzed together with the reviews in random order. New kanji come in the order of the list; ones that came back after a mistake go first.
-- **A question:** type a reading in hiragana (any of the listed readings counts, katakana works too), then pick the meaning out of eight, by clicking or with `1` to `8`. Both must be right.
+- **A question:** type a reading in hiragana (any of the listed readings counts, katakana works too), and a second, different one if the kanji has two or more main readings, then pick the meaning out of eight, by clicking or with `1` to `8`. Both must be right.
 - **Stages:** a right answer moves a kanji up one stage and a wrong one moves it down one. It comes back 1, 3, 5, 7, 14 and 30 days after reaching stages 2 to 7. After a right answer at stage 7 it is learned.
 - **Stage 1:** a kanji that drops from stage 2 to stage 1 comes back the next day. A wrong answer at stage 1 makes it a new kanji again from the next day.
 

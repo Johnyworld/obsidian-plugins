@@ -1,7 +1,7 @@
 {
   "id": "jlpt-hanja",
   "name": "JLPT Hanja",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "minAppVersion": "1.1.0",
   "description": "```jlpt-hanja 블록에서 JLPT 한자를 매일 조금씩 배우고, 단계별 간격으로 발음과 뜻을 복습합니다.",
   "author": "rotein",

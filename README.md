@@ -14,6 +14,7 @@ Personal plugins for my own Obsidian vault. No build step: each folder is the pl
 | [dashboard](dashboard) | Books, films and shows, Bible reading and games on one page from a ` ```dashboard ` block: what is in progress, and what was finished in the last year or a chosen year. |
 | [goal-dashboard](goal-dashboard) | Goals and their leading indicators in a ` ```goal-dashboard ` block: this month's target, this week's target line and how far you are. Works on mobile. |
 | [journal](journal) | A simple bullet journal from a ` ```journal ` block: day, month and year notes on a calendar, heatmap or list. Click a day to read, add, check off and move items. Works on mobile. |
+| [jlpt-hanja](jlpt-hanja) | Learn 2,220 JLPT kanji (N5 to N1), a few new ones a day, from a ` ```jlpt-hanja ` block. One quiz a day on readings and meanings, repeated at growing intervals. Works on mobile. |
 
 ## Install
 
@@ -308,6 +309,25 @@ Click a day to see that day, its month and its year, in that order.
 - **Order:** drag the handle on the left of an item, or focus it and press `↑` / `↓`. An item stays in its note.
 - **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Undoing a moved item only restores the original line; the copy in the target note stays. `완료 후 이어서` copies the same way, nested lines included, but leaves the original done.
 - **Adding:** type at the bottom of a section and press `Enter`; `Shift+Enter` adds several lines. The icon on its left switches between to-do and memo. Text you haven't saved yet is saved when the popover closes; `Esc` discards it.
+
+## jlpt-hanja
+
+Add an empty ` ```jlpt-hanja ` block to any note. The first screen shows the share of kanji at each stage as one colored bar with a legend and counts below it (gray is not learned yet) and starts today's quiz.
+
+- **One quiz a day,** by Korean time. The start button is off once today's quiz is finished. A quiz you left halfway can be continued the same day.
+- **New kanji a day:** set it with `‹ 10 ›` before you start, with the arrows or by typing. It starts at ten each day; `0` is a day of reviews only. All due reviews are always included on top of it.
+- **Order:** today's new kanji are shown one by one first, then quizzed together with the reviews in random order. New kanji come in the order of the list; ones that came back after a mistake go first.
+- **A question:** type a reading in hiragana (any of the listed readings counts, katakana works too), then pick the meaning out of eight, by clicking or with `1` to `8`. Both must be right.
+- **Stages:** a right answer moves a kanji up one stage and a wrong one moves it down one. It comes back 1, 3, 5, 7, 14 and 30 days after reaching stages 2 to 7. After a right answer at stage 7 it is learned.
+- **Stage 1:** a kanji that drops from stage 2 to stage 1 comes back the next day. A wrong answer at stage 1 makes it a new kanji again from the next day.
+
+The files are in `resource/jlpt-han/` in the vault. With Obsidian Sync, turn on syncing of all other file types so they reach your phone.
+
+| File | Columns |
+| --- | --- |
+| `han.csv` | `id,한자,발음,뜻`. Several readings or meanings are separated by `/`. Readings before a `|` are the main ones, shown large; the rest are shown small but count as right too. Created with the built-in list if missing; edit it freely, but don't change the ids. |
+| `progress.csv` | `id,단계,출제일,배운 날`. Stage `0` is a kanji that became new again, `8` a learned one. |
+| `sessions.csv` | `날짜,맞힘,틀림,완료,새 한자`. `O` means the day's quiz is finished. |
 
 ## Shared code
 

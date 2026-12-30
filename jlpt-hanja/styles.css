@@ -1,0 +1,367 @@
+.jlpt-hanja {
+  --jlpt-stage-0: rgba(128, 128, 128, 0.4); /* 새 한자의 범례 점. 바는 .jlpt-hanja-stages 의 바탕색 */
+  --jlpt-stage-1: #fde047;
+  --jlpt-stage-2: #a3e635;
+  --jlpt-stage-3: #22c55e;
+  --jlpt-stage-4: #14b8a6;
+  --jlpt-stage-5: #3b82f6;
+  --jlpt-stage-6: #a855f7;
+  --jlpt-stage-7: #f472b6;
+  --jlpt-stage-8: #eceef1; /* 외움 */
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 560px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  outline: none;
+}
+/* 라이브 프리뷰: 블록 hover 시 생기는 아웃라인 제거 */
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.jlpt-hanja),
+.markdown-source-view.mod-cm6 .cm-embed-block:has(.jlpt-hanja):hover {
+  box-shadow: none !important;
+  outline: none !important;
+}
+.jlpt-hanja button {
+  cursor: pointer;
+}
+.jlpt-hanja button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.jlpt-hanja button.is-pressed {
+  opacity: 0.7;
+}
+.jlpt-hanja :lang(ja) {
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+}
+.jlpt-hanja-muted,
+.jlpt-hanja-note {
+  color: var(--text-muted);
+}
+
+/* ▼ shared/badge.css (여기 말고 원본을 고친 뒤 ./sync.sh) */
+/* ───────── 배지 (badge.js). 클래스를 겹쳐 써서 Obsidian 의 버튼 모양보다 앞서게 함 */
+.rotein-badge.rotein-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 15px;
+  min-height: 0;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: none;
+  font-size: 10px;
+  font-weight: var(--font-normal);
+  line-height: 15px;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.theme-light .rotein-badge.rotein-badge {
+  background: rgba(0, 0, 0, 0.14);
+}
+.rotein-badge.has-dot::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--rotein-badge-dot);
+}
+button.rotein-badge.rotein-badge {
+  cursor: pointer;
+}
+button.rotein-badge.rotein-badge:hover {
+  color: var(--text-normal);
+}
+/* ▲ shared/badge.css */
+
+/* ▼ shared/ghost-field.css (여기 말고 원본을 고친 뒤 ./sync.sh) */
+/* ───────── 숫자 입력칸 (ghost-field.js): 글자처럼 보이고, 폭은 글자 수에 맞춰 바뀜 */
+.rotein-ghost {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  min-width: calc(1ch + 8px); /* 한 글자 */
+  height: 26px;
+  padding: 0 4px;
+  border-radius: var(--radius-s);
+  line-height: 26px;
+  text-align: center;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
+  caret-color: var(--text-normal);
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rotein-ghost:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-faint);
+}
+.rotein-ghost:focus {
+  outline: none;
+  background: var(--background-modifier-hover);
+}
+.rotein-ghost.is-invalid {
+  color: var(--text-error);
+}
+
+/* 지우기 x (clearable): 숫자가 움직이지 않게 칸 오른쪽에 겹쳐 띄우고, 칸과 한 덩어리로 보이게 */
+.rotein-ghost-box {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+/* 보이지 않는 placeholder 를 아래에 깔아, 값이 짧아도 칸이 placeholder 보다 좁아지지 않게 */
+.rotein-ghost-box::after {
+  content: attr(data-placeholder);
+  height: 0;
+  padding: 0 4px;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  z-index: 1;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  /* 뒤의 글자가 비치지 않게 블록 배경 위에 칸과 같은 색을 겹침 */
+  background: linear-gradient(var(--background-modifier-hover), var(--background-modifier-hover)), var(--background-primary);
+  box-shadow: none;
+  color: var(--text-faint);
+}
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon svg {
+  width: 12px;
+  height: 12px;
+}
+.rotein-ghost-box .rotein-ghost-clear.clickable-icon:hover {
+  color: var(--text-normal);
+}
+.rotein-ghost-box.is-clearable:hover .rotein-ghost-clear.clickable-icon,
+.rotein-ghost-box.is-clearable:focus-within .rotein-ghost-clear.clickable-icon {
+  display: flex;
+}
+.rotein-ghost-box.is-clearable:hover .rotein-ghost,
+.rotein-ghost-box.is-clearable:focus-within .rotein-ghost {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  background: var(--background-modifier-hover);
+}
+@media (hover: hover) {
+  .rotein-ghost:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+
+/* ───────── ‹ 15 › : 숫자 입력칸 양옆에 화살표 버튼 */
+.rotein-stepper {
+  display: flex;
+  align-items: center;
+  height: 28px;
+}
+.rotein-stepper > button.clickable-icon {
+  flex: none;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  color: var(--text-muted);
+}
+.rotein-stepper > button.clickable-icon:disabled {
+  opacity: 0.3;
+}
+
+/* ───────── Obsidian 모바일 앱: 터치하기 좋은 크기 */
+.is-mobile .rotein-stepper {
+  height: 34px;
+}
+.is-mobile .rotein-stepper > button.clickable-icon {
+  width: 40px;
+  height: 100%;
+}
+.is-mobile .rotein-ghost-box {
+  font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
+}
+.is-mobile .rotein-ghost {
+  height: 36px;
+  line-height: 36px;
+}
+/* ▲ shared/ghost-field.css */
+
+/* ───────── 머리글과 진행 막대 */
+.jlpt-hanja-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 26px; /* 라이브 프리뷰의 코드 보기 </> 버튼 자리 */
+}
+.jlpt-hanja-title {
+  font-weight: var(--font-semibold);
+}
+.jlpt-hanja-bar {
+  height: 4px;
+  margin: 8px 0 14px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--background-modifier-border);
+}
+.jlpt-hanja-bar > div {
+  height: 100%;
+  background: var(--interactive-accent);
+}
+
+/* ───────── 첫 화면: 단계마다의 한자 비율을 한 줄에 */
+.jlpt-hanja-stages {
+  display: flex;
+  height: 14px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-normal) 8%, transparent); /* habit-calendar 히트맵의 빈 칸과 같은 색 */
+}
+.jlpt-hanja-stages > div {
+  flex: 0 1 0;
+  min-width: 4px; /* 한 자뿐이어도 보이게 */
+}
+.jlpt-hanja-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.jlpt-hanja-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.jlpt-hanja-foot .jlpt-hanja-note {
+  margin-right: auto;
+}
+/* 새 한자 ‹ 10 › 복습 27개 */
+.jlpt-hanja-foot .jlpt-hanja-note:has(+ .rotein-stepper) {
+  margin-right: -4px;
+}
+
+/* ───────── 한자와 답 */
+.jlpt-hanja-char {
+  margin: 8px 0 12px;
+  font-size: 88px;
+  line-height: 1.2;
+  text-align: center;
+}
+.jlpt-hanja-answer {
+  margin-bottom: 8px;
+  text-align: center;
+}
+.jlpt-hanja-reading {
+  font-size: var(--font-ui-large);
+  line-height: 1.6;
+}
+/* 대표가 아닌 발음 */
+.jlpt-hanja-rest {
+  font-size: var(--font-ui-smaller);
+  line-height: 1.6;
+  word-break: keep-all; /* 쉼표 뒤에서만 줄을 바꿈 */
+  color: var(--text-faint);
+}
+.jlpt-hanja-meaning {
+  margin-top: 4px;
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-semibold);
+}
+.jlpt-hanja-answer ~ .jlpt-hanja-note,
+.jlpt-hanja-check,
+.jlpt-hanja-verdict {
+  text-align: center;
+}
+.jlpt-hanja-verdict {
+  margin-bottom: 8px;
+  font-weight: var(--font-semibold);
+}
+.jlpt-hanja .is-right {
+  color: var(--text-success);
+}
+.jlpt-hanja .is-wrong {
+  color: var(--text-error);
+}
+
+/* ───────── 문제 */
+.jlpt-hanja-input {
+  display: flex;
+  gap: 8px;
+}
+.jlpt-hanja .jlpt-hanja-input input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  font-size: 16px; /* 이보다 작으면 iOS 가 화면을 확대함 */
+  text-align: center;
+}
+.jlpt-hanja .jlpt-hanja-input button {
+  height: 36px;
+}
+.jlpt-hanja-error {
+  min-height: 1.5em;
+  margin-top: 4px;
+  text-align: center;
+  color: var(--text-error);
+}
+.jlpt-hanja-check + .jlpt-hanja-options {
+  margin-top: 12px;
+}
+.jlpt-hanja-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.jlpt-hanja .jlpt-hanja-options button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  height: auto;
+  min-height: 40px;
+  padding: 6px 10px;
+  text-align: left;
+  white-space: normal;
+}
+.jlpt-hanja-key {
+  flex: none;
+  color: var(--text-faint);
+}
+
+/* ───────── 결과 */
+.jlpt-hanja-wrong > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.jlpt-hanja-wrong-char {
+  font-size: 24px;
+}

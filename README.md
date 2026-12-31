@@ -278,7 +278,7 @@ Tags are the `#tag`s at the very end of an item. A `#tag` in the middle is plain
 - **List:** one year at a time, everything the day popover would show, oldest at the top and newest at the bottom. The year's own note comes first and each month's note before its days. It opens at today (a past year at its end), grows up to a maximum height and then scrolls. Items work as in the day popover below. Today always has a field for adding; on the other notes the `+` button opens and closes one. Text you haven't saved is saved when you leave the list, and an edit is saved when you click elsewhere.
 - **Day:** one day at a time, opening at today. `<` and `>` move by a day; click the date to pick another one, and the month in that picker to jump further. Below the day come its month and its year, as in the popover; the totals in the header count only the day. It is as tall as its items, without scrolling. Items work as in the list, and there is always a field for adding.
 - **Search:** the magnifier button finds to-dos and memos in every note of the folder by their text, newest day first. Several words must all match. While a tag filter is on, only items with those tags are searched. Click a result to open its day with the item selected; in the list and the day view it is selected in place.
-- **Tag filter:** the button left of the view buttons. Pick one or more tags to count only items with at least one of them. The day popover then shows only those items; `다른 항목 n개 보기` shows the rest. The list and the day view show only matching items, but you can still add new ones. With one tag picked, items you add in the list or the popover get that tag. With several they don't, but stay visible until you change the filter. Changing the filter scrolls the list back to where it opens. The filter isn't saved in the note and resets when Obsidian restarts.
+- **Tag filter:** the button left of the view buttons. Pick one or more tags to count only items with at least one of them. The day popover then shows only those items; `다른 항목 n개 보기` shows the rest. The list and the day view show only matching items, but you can still add new ones. With one tag picked, it is already selected under the field for adding. Items you add without a tag of the filter stay visible until you change it. Changing the filter scrolls the list back to where it opens. The filter isn't saved in the note and resets when Obsidian restarts.
 
 ### Birthdays and anniversaries
 
@@ -308,7 +308,7 @@ Click a day to see that day, its month and its year, in that order.
 - **Nested lines** are neither listed nor counted. An icon after the item shows that it has some. Click the item to read them, five lines at first and the rest with `더보기`; open the note to edit them. They stay with their item when it is reordered, moved or deleted, and are otherwise left as they are. Search finds them and opens the item they belong to.
 - **Order:** drag the handle on the left of an item, or focus it and press `↑` / `↓`. An item stays in its note.
 - **Moving** adds the to-do at the end of the target note and leaves the original line marked with an arrow. Undoing a moved item only restores the original line; the copy in the target note stays. `완료 후 이어서` copies the same way, nested lines included, but leaves the original done.
-- **Adding:** type at the bottom of a section and press `Enter`; `Shift+Enter` adds several lines. The icon on its left switches between to-do and memo. Text you haven't saved yet is saved when the popover closes; `Esc` discards it.
+- **Adding:** type at the bottom of a section and press `Enter`; `Shift+Enter` adds several lines. The icon on its left switches between to-do and memo. While the field has focus, every tag in the folder is listed below it, most used first: click any number of them and the item is saved with those tags. The selection is cleared after each item. Text you haven't saved yet is saved when the popover closes; `Esc` discards it.
 
 ## jlpt-hanja
 
@@ -318,15 +318,15 @@ Add an empty ` ```jlpt-hanja ` block to any note. The first screen shows the sha
 - **New kanji a day:** set it with `‹ 10 ›` before you start, from 5 to 50, with the arrows (by five) or by typing. It starts at ten each day. All due reviews are always included on top of it.
 - **Order:** today's new kanji are shown one by one first, then quizzed together with the reviews in random order. New kanji come in the order of the list; ones that came back after a mistake go first.
 - **A question:** type a reading in hiragana (any of the listed readings counts, katakana works too), and a second, different one if the kanji has two or more main readings, then pick the meaning out of eight, by clicking, with the arrow keys and `Enter` (it starts at the first one), or right away with `1` to `8`. Both must be right.
-- **Stages:** a right answer moves a kanji up one stage and a wrong one moves it down one. It comes back 1, 3, 5, 7, 14 and 30 days after reaching stages 2 to 7. After a right answer at stage 7 it is learned.
-- **Stage 1:** a kanji that drops from stage 2 to stage 1 comes back the next day. A wrong answer at stage 1 makes it a new kanji again from the next day.
+- **Stages:** a right answer moves a kanji up one stage and a wrong one moves it down one. A new kanji answered right goes to stage 1. It comes back 1, 1, 3, 5, 7, 14 and 30 days after reaching stages 1 to 7. After a right answer at stage 7 it is learned.
+- **Wrong early on:** a wrong answer on a new kanji or at stage 1 makes it a new kanji again from the next day.
 
 The files are in `resource/jlpt-han/` in the vault. With Obsidian Sync, turn on syncing of all other file types so they reach your phone.
 
 | File | Columns |
 | --- | --- |
 | `han.csv` | `id,한자,발음,뜻`. Several readings or meanings are separated by `/`. Readings before a `|` are the main ones, shown large; the rest are shown small but count as right too. Created with the built-in list if missing; edit it freely, but don't change the ids. |
-| `progress.csv` | `id,단계,출제일,배운 날`. Stage `0` is a kanji that became new again, `8` a learned one. |
+| `progress.csv` | `id,단계,출제일,배운 날`. Stage `0` is a kanji answered wrong that is new again, `8` a learned one. |
 | `sessions.csv` | `날짜,맞힘,틀림,완료,새 한자`. `O` means the day's quiz is finished. |
 
 ## Shared code

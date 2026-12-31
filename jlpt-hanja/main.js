@@ -12,8 +12,8 @@ const MAX_PER_DAY = 50;
 const COUNT_STEP = 5; // 새 한자 수를 화살표로 바꾸는 단위
 const OPTION_COUNT = 8;
 const LAST_STAGE = 7;
-const DONE_STAGE = LAST_STAGE + 1; // 7번 맞혀 다 외운 한자
-const INTERVALS = [0, 1, 1, 3, 5, 7, 14, 30]; // 그 단계가 된 날부터 출제까지의 날 수. [0] 은 안 씀
+const DONE_STAGE = LAST_STAGE + 1; // 7단계에서 맞혀 다 외운 한자
+const INTERVALS = [1, 1, 1, 3, 5, 7, 14, 30]; // 그 단계가 된 날부터 출제까지의 날 수. [0] 은 틀려서 새 한자로 남거나 돌아간 것
 
 // ─────────────────────────────── 날짜: 기기의 시간대와 상관없이 한국 시간. "2026-12-01" 글자
 const todayKst = (now = Date.now()) => new Date(now + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -80,7 +80,7 @@ function parseHan(text) {
   return out;
 }
 
-// → Map(id → { stage, due, learned }). stage 0: 1단계에서 틀려 새 한자로 돌아간 것, 8: 다 외운 것
+// → Map(id → { stage, due, learned }). stage 0: 틀려서 새 한자로 남거나 돌아간 것, 8: 다 외운 것
 function parseProgress(text) {
   const out = new Map();
   for (const [id, stage, due, learned] of rowsOf(text)) {
@@ -118,10 +118,9 @@ const isDue = (rec, day) => !rec || (rec.stage < DONE_STAGE && rec.due <= day);
 
 // 답한 뒤의 기록
 function answered(rec, correct, day) {
-  const stage = isNew(rec) ? 1 : rec.stage;
+  const stage = rec?.stage ?? 0;
   const learned = isNew(rec) ? day : rec.learned;
-  if (!correct && stage === 1) return { stage: 0, due: plusDays(day, 1), learned }; // 내일의 새 한자에 다시 들어감
-  const next = correct ? stage + 1 : stage - 1;
+  const next = correct ? stage + 1 : Math.max(0, stage - 1); // 0 이면 내일의 새 한자에 다시 들어감
   return { stage: next, due: next === DONE_STAGE ? "" : plusDays(day, INTERVALS[next]), learned };
 }
 
@@ -799,8 +798,8 @@ class HanjaView extends MarkdownRenderChild {
     if (q.pick.id !== h.id) this.root.createDiv({ cls: "jlpt-hanja-note", text: `고른 뜻: ${meaningText(q.pick)}` });
     const { stage, due } = q.rec;
     let text = `${stageName(stage)}, ${due && dayText(due)}에 다시 나와요.`;
-    if (stage === DONE_STAGE) text = "7번 맞혀서 다 외웠어요.";
-    else if (stage === 0) text = "새 한자로 돌아가 내일부터 다시 배워요.";
+    if (stage === DONE_STAGE) text = "7단계까지 맞혀서 다 외웠어요.";
+    else if (stage === 0) text = "내일부터 새 한자로 다시 배워요.";
     this.root.createDiv({ cls: "jlpt-hanja-note", text });
     const foot = this.root.createDiv({ cls: "jlpt-hanja-foot" });
     const next = this.button(foot, s.at + 1 < s.quiz.length ? "다음" : "결과 보기", () => {

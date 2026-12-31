@@ -325,10 +325,9 @@ function linesFromInput(value, kind) {
     });
 }
 
-// 필터 중에 적은 줄에 그 태그를 붙임. 여러 개를 골랐으면 어느 것인지 알 수 없어 그대로 둠
+// 줄마다 태그를 붙임. 이미 적혀 있는 태그는 빼고
 function tagLines(lines, tags) {
-  if (tags.length !== 1) return lines;
-  return lines.map((l) => (hasTag(splitTags(l), tags) ? l : withTags(l, tags)));
+  return lines.map((l) => withTags(l, tags.filter((t) => !hasTag(splitTags(l), [t]))));
 }
 
 // ─────────────────────────────── 블록 설정
@@ -1856,26 +1855,81 @@ function createBoard(plugin, { folder, weekStart }, body, opts) {
         sections.forEach((s) => s.showKind?.());
         input.focus();
       });
+
+      // 입력칸 아래의 태그: 포커스가 있는 동안 보이고, 고른 태그를 달고 저장함
+      const tagRow = add.createDiv({ cls: "journal-add-tags", attr: { role: "group", "aria-label": "태그" } });
+      let chosen = null; // 고른 태그. 아직 건드리지 않았으면 null
+      // 필터 중이면 그 태그를 미리 골라 둠. 여러 개면 어느 것인지 알 수 없어 고르지 않음
+      const chosenTags = () => chosen ?? (opts.tags().length === 1 ? opts.tags() : []);
+      const showTags = async () => {
+        const all = await store.tags(folder);
+        if (!add.contains(add.ownerDocument.activeElement)) return; // 읽는 동안 나감
+        const was = tagRow.childElementCount;
+        const top = tagRow.scrollTop;
+        tagRow.empty();
+        for (const { name } of all) {
+          const on = hasTag({ tags: chosenTags() }, [name]);
+          const b = badge(tagRow, { tag: "button", cls: "journal-add-tag", text: `#${name}`, attr: { type: "button", "aria-pressed": String(on) } });
+          b.addEventListener("click", () => {
+            const now = chosenTags();
+            chosen = hasTag({ tags: now }, [name]) ? now.filter((t) => tagId(t) !== tagId(name)) : [...now, name];
+            input.focus({ preventScroll: true });
+            showTags();
+          });
+        }
+        tagRow.scrollTop = top;
+        if (!was && all.length) tagRow.scrollIntoView({ block: "nearest" }); // 목록 맨 아래의 입력칸이면 가려지므로
+      };
+      // 적던 글이 있으면 어떤 태그로 저장될지 보이게 남겨 둠
+      const hideTags = () => {
+        if (input.value.trim() || add.contains(add.ownerDocument.activeElement)) return;
+        chosen = null;
+        tagRow.empty();
+      };
+      tagRow.addEventListener("mousedown", (e) => e.preventDefault()); // 눌러도 입력칸의 포커스를 잃지 않게
+      input.addEventListener("focus", showTags);
+      add.addEventListener("focusout", () => {
+        const doc = add.ownerDocument;
+        const later = () => setTimeout(hideTags, 0);
+        // 누르는 중에 태그가 사라지면 아래에 있던 것이 움직여 클릭이 빗나가므로, 뗀 뒤에 숨김
+        if (doc.body.matches(":active")) doc.addEventListener("pointerup", later, { capture: true, once: true });
+        else later();
+      });
+
       const submit = async () => {
         const value = input.value;
         const picked = opts.tags();
-        const lines = tagLines(linesFromInput(value, addKind), picked);
+        const chose = chosen;
+        const lines = tagLines(linesFromInput(value, addKind), chosenTags());
         if (!lines.length) return true;
         input.value = "";
+        chosen = null;
         fit(input);
-        // 태그 없이 적은 항목이 바로 숨지 않게
-        if (picked.length > 1) showAll = true;
+        // 필터와 다른 태그로 적은 항목이 바로 숨지 않게
+        if (picked.length && lines.some((l) => !hasTag(splitTags(l), picked))) showAll = true;
         const tags = picked.join(" ");
         if (fresh.tags !== tags) fresh = { tags, texts: new Set() };
         for (const { it } of topsOf(parseDoc(lines.join("\n")))) fresh.texts.add(`${key}\n${it.text}`);
         const ok = await store.run(() => store.append(folder, key, lines));
-        if (!ok && !input.value) input.value = value; // 저장 못 한 글은 되돌려 놓음
+        // 저장 못 한 글은 되돌려 놓음
+        if (!ok && !input.value) {
+          input.value = value;
+          chosen = chose;
+        }
         plugin.refresh();
+        if (add.contains(add.ownerDocument.activeElement)) showTags();
+        else hideTags();
         return ok;
       };
       input.addEventListener("input", () => fit(input));
       onEnter(input, submit);
-      return { add, input, submit, showKind };
+      const clear = () => {
+        input.value = "";
+        chosen = null;
+        fit(input);
+        showTags();
+      };
+      return { add, input, submit, clear, showKind };
     };
     // 닫을 때 적던 글이 있으면 저장하고, 저장하지 못하면 그대로 둠
     const toggleAdd = async () => {
@@ -1886,7 +1940,7 @@ function createBoard(plugin, { folder, weekStart }, body, opts) {
       } else {
         if (!(await self.submit()) || self.add !== add) return;
         add.remove();
-        Object.assign(self, { add: null, input: null, submit: null, showKind: null });
+        Object.assign(self, { add: null, input: null, submit: null, clear: null, showKind: null });
       }
       plus.setAttribute("aria-expanded", String(!!self.add));
       opts.onDraw?.();
@@ -2241,10 +2295,8 @@ function createBoard(plugin, { folder, weekStart }, body, opts) {
     back: () => {
       const at = sections.find((s) => s.input && s.input === document.activeElement);
       const typing = at?.input.value && at;
-      if (typing) {
-        typing.input.value = "";
-        fit(typing.input);
-      } else if (sel) select(sel.mode && sel.mode !== "edit" ? { ...sel, mode: null } : null);
+      if (typing) typing.clear();
+      else if (sel) select(sel.mode && sel.mode !== "edit" ? { ...sel, mode: null } : null);
       else if (at?.toggleAdd) {
         at.toggleAdd();
         at.plus.focus({ preventScroll: true });

@@ -460,9 +460,39 @@
 .journal-row,
 .journal-add {
   display: flex;
+  flex-wrap: wrap; /* 태그는 아랫줄에 */
   align-items: flex-start;
-  gap: 8px;
+  gap: 0 8px;
   padding: 0 6px 0 var(--journal-left);
+}
+.journal-add-tags {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  box-sizing: border-box;
+  max-height: 100px;
+  padding: 2px 0 6px 18px; /* 태그의 글자가 입력칸의 글과 나란히 */
+  overflow-y: auto;
+}
+.journal-add-tags:empty {
+  display: none;
+}
+.journal-add-tag.rotein-badge.rotein-badge {
+  display: block; /* 크기는 항목 옆의 태그와 같게 배지 그대로 */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 고른 태그에만 배지의 회색 배경이 남음 */
+.journal-add-tag.rotein-badge.rotein-badge:not([aria-pressed="true"]) {
+  background: transparent;
+}
+.journal-add-tag.rotein-badge.rotein-badge[aria-pressed="true"] {
+  color: var(--text-normal);
+}
+.is-mobile .journal-add-tags {
+  gap: 10px 8px; /* 작아서 옆의 태그를 잘못 누르지 않게 */
 }
 .journal-row {
   position: relative;
